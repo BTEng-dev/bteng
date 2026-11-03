@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "bteng"
-version = "0.3.2"
+version = "0.3.3"
 description = "Modular Behavior Tree execution engine for Python"
 readme = "README.md"
 license = "MIT"

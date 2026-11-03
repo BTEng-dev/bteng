@@ -6,7 +6,7 @@
 
 [![Python](https://img.shields.io/badge/python-3.12%2B-blue)](https://www.python.org/)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
-[![Version](https://img.shields.io/badge/version-0.3.2-green)](pyproject.toml)
+[![Version](https://img.shields.io/badge/version-0.3.3-green)](pyproject.toml)
 
 **BTEng is a Behavior Tree engine for Python with no runtime dependencies.**
 

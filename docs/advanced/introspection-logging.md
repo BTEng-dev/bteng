@@ -50,6 +50,7 @@ print("Active path:", inspector.active_path())
 | `tick_count` | `int` | Total number of times this node was ticked |
 | `success_count` | `int` | Ticks that returned SUCCESS |
 | `failure_count` | `int` | Ticks that returned FAILURE |
+| `skipped_count` | `int` | Ticks that returned SKIPPED |
 | `total_duration` | `float` | Sum of all tick durations in seconds |
 | `min_duration` | `float` | Fastest tick, in seconds |
 | `max_duration` | `float` | Slowest tick, in seconds |
@@ -61,7 +62,10 @@ against a node that was never ticked. For the last status and tick time, read
 ### Inspector.explanations()
 
 `explanations()` returns an `ExplainEntry` for each recorded node event, useful for
-post-run analysis:
+post-run analysis. The engine records one automatically whenever a precondition
+decides a node's result, with `event` set to `"skipped"`, `"succeeded"` or `"failed"`
+and `reason` set to the precondition, e.g. `_skipIf: battery > 80 was true`.
+`add_explanation()` records your own:
 
 ```python
 for entry in inspector.explanations():

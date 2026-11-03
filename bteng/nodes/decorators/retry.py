@@ -11,6 +11,7 @@ class Retry(DecoratorNode):
     Returns RUNNING between attempts so the parent keeps ticking.
     Returns SUCCESS immediately when child succeeds.
     Returns FAILURE after exhausting all attempts.
+    Returns SKIPPED if the child was skipped (not counted as an attempt).
 
     max_attempts <= 0 means "no attempts allowed": FAILURE without ticking the
     child at all.
@@ -74,6 +75,11 @@ class Retry(DecoratorNode):
         if child_status == NodeStatus.SUCCESS:
             self._attempts = 0
             return NodeStatus.SUCCESS
+
+        if child_status == NodeStatus.SKIPPED:
+            # The child did not run: not an attempt, and nothing to retry.
+            self._attempts = 0
+            return NodeStatus.SKIPPED
 
         if child_status == NodeStatus.FAILURE:
             self._attempts += 1

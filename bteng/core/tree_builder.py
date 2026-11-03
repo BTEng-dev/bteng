@@ -7,7 +7,7 @@ from typing import Any, Callable, Dict, List, Optional
 
 from bteng.core.node import (
     ControlNode, DecoratorNode, LeafNode, NodeConfig,
-    NodeStatus, NodeType, PortDefinition, TreeNode,
+    NodeStatus, NodeType, PortDefinition, PreCond, TreeNode,
 )
 from bteng.core.tree import Tree, TreeMetadata
 from bteng.blackboard.blackboard import Blackboard
@@ -229,6 +229,36 @@ class TreeBuilder:
         """Bind a port to a static literal value on the most recently added node."""
         if self._last_node is not None:
             self._last_node._config.params[port] = value
+        return self
+
+    # ── Preconditions ─────────────────────────────────────────────────────────
+
+    def failure_if(self, predicate: Any) -> "TreeBuilder":
+        """``_failureIf`` on the most recently added node: FAILURE without ticking."""
+        return self._precondition(PreCond.FAILURE_IF, predicate)
+
+    def success_if(self, predicate: Any) -> "TreeBuilder":
+        """``_successIf`` on the most recently added node: SUCCESS without ticking."""
+        return self._precondition(PreCond.SUCCESS_IF, predicate)
+
+    def skip_if(self, predicate: Any) -> "TreeBuilder":
+        """``_skipIf`` on the most recently added node: SKIPPED without ticking."""
+        return self._precondition(PreCond.SKIP_IF, predicate)
+
+    def while_true(self, predicate: Any) -> "TreeBuilder":
+        """``_while`` on the most recently added node: SKIPPED (halting it if
+        RUNNING) as soon as the predicate is false."""
+        return self._precondition(PreCond.WHILE, predicate)
+
+    def _precondition(self, cond: PreCond, predicate: Any) -> "TreeBuilder":
+        """*predicate*: an expression string or a callable receiving the node.
+
+        An expression reads the node's blackboard, so give the builder one
+        (``TreeBuilder(blackboard=...)``); a callable works either way.
+        """
+        if self._last_node is None:
+            raise RuntimeError(f"TreeBuilder: {cond.value} needs a node to apply to")
+        self._last_node.set_precondition(cond, predicate)
         return self
 
     # ── Scope close ───────────────────────────────────────────────────────────

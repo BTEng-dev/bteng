@@ -57,7 +57,7 @@ class BehaviorTreeEngine:
         max_ticks: Optional[int] = None,
         interval: Optional[float] = None,
     ) -> NodeStatus:
-        """Tick until tree returns SUCCESS or FAILURE.
+        """Tick until tree returns SUCCESS, FAILURE or SKIPPED.
 
         Args:
             max_ticks: Stop after this many ticks (returns last status).

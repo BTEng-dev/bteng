@@ -18,6 +18,8 @@ node.blackboard                     # shortcut to config.blackboard
 node.tick_count                     # total execute_tick() calls
 node.last_tick_duration             # wall-clock duration of last tick (seconds)
 node.failure_reason                 # string set via set_failure_reason()
+node.set_precondition(cond, pred)   # attach a precondition (see below)
+node.preconditions                  # {PreCond: predicate} — a copy
 ```
 
 Override in subclasses:
@@ -36,6 +38,49 @@ def provided_ports(cls) -> List[PortDefinition]: ...  # optional port declaratio
 > returns. This is intentional — it lets nodes detect first-entry vs. re-entry without
 > extra flags.
 
+### `NodeStatus`
+
+| Value | Meaning |
+|---|---|
+| `RUNNING` | Not finished; tick again |
+| `SUCCESS` | Finished, succeeded |
+| `FAILURE` | Finished, failed |
+| `SKIPPED` | A precondition stopped the node; it did not take part |
+| `IDLE` | Resting state (never ran, or halted). Not a valid `tick()` result |
+
+`tick()` must return `RUNNING`, `SUCCESS` or `FAILURE`; anything else raises
+`TypeError`. Control nodes and decorators may also return `SKIPPED`, to pass a
+skipped child up. A leaf cannot return `SKIPPED` itself — give it `_skipIf` instead.
+
+### Preconditions
+
+`PreCond` names the four preconditions. They are checked in `execute_tick()` before
+`tick()`; when one decides the result, `tick()` is not called.
+
+| `PreCond` | XML attribute | Checked | Result |
+|---|---|---|---|
+| `FAILURE_IF` | `_failureIf` | when not `RUNNING` | true → `FAILURE` |
+| `SUCCESS_IF` | `_successIf` | when not `RUNNING` | true → `SUCCESS` |
+| `SKIP_IF` | `_skipIf` | when not `RUNNING` | true → `SKIPPED` |
+| `WHILE` | `_while` | every tick | false → `SKIPPED` (a `RUNNING` node is halted first) |
+
+They are checked in that order and the first that applies wins. The predicate is
+either an expression string (compiled immediately; see
+[XML: Preconditions](xml.md#preconditions)) or a callable that receives the node:
+
+```python
+from bteng import PreCond
+
+node.set_precondition(PreCond.SKIP_IF, "battery > 80")
+node.set_precondition(PreCond.WHILE, lambda n: n.blackboard.get("armed"))
+node.set_precondition(PreCond.SKIP_IF, None)     # remove
+```
+
+If a predicate raises — for example an expression names a key that is not on the
+blackboard — `execute_tick()` raises `PreconditionError` naming the node and the
+attribute. A precondition-decided result is logged, traced and inspected like any
+other, with a feedback message such as `_skipIf: battery > 80 was true`.
+
 ---
 
 ## Control Nodes
@@ -49,7 +94,8 @@ Ticks children left-to-right, resuming from where it left off between ticks.
 | SUCCESS       | advance to next  |
 | RUNNING       | RUNNING (resume next tick) |
 | FAILURE       | FAILURE (halt all children) |
-| all SUCCESS   | SUCCESS |
+| SKIPPED       | advance to next  |
+| all done      | SUCCESS, or SKIPPED if every child was skipped |
 
 ### `FallbackNode` (Selector)
 
@@ -60,7 +106,8 @@ Inverse of Sequence.
 | FAILURE       | advance to next  |
 | RUNNING       | RUNNING (resume next tick) |
 | SUCCESS       | SUCCESS (halt remaining) |
-| all FAILURE   | FAILURE |
+| SKIPPED       | advance to next  |
+| all done      | FAILURE, or SKIPPED if every child was skipped |
 
 ### `ParallelNode`
 
@@ -95,15 +142,21 @@ p = ParallelNode("p", children=[...], policy=ParallelPolicy.REQUIRE_ONE_SUCCESS)
 Once a child reaches SUCCESS or FAILURE it is not re-ticked; its result is accumulated
 until Parallel itself terminates.
 
+Skipped children are left out of the child count before both thresholds are applied,
+and are re-ticked every tick so a child whose `_skipIf` turns false can join in. If
+every child is skipped, Parallel returns SKIPPED.
+
 ### `ReactiveSequenceNode`
 
 Like Sequence, but **restarts from child[0] every tick**. Earlier conditions can
-interrupt a later running action when they change.
+interrupt a later running action when they change. Skipped children are passed over;
+all children skipped → SKIPPED.
 
 ### `ReactiveFallbackNode`
 
 Like Fallback, but **restarts from child[0] every tick**. Higher-priority conditions
-can interrupt a running lower-priority action.
+can interrupt a running lower-priority action. Skipped children are passed over; all
+children skipped → SKIPPED.
 
 ---
 
@@ -114,12 +167,15 @@ time if a decorator scope is closed (`end()`) without a child having been added.
 
 | Decorator | Behaviour |
 |-----------|-----------|
-| `Inverter` | Flip SUCCESS ↔ FAILURE, pass RUNNING |
-| `Retry(max_attempts)` | Re-tick child on FAILURE up to N times, returns RUNNING between attempts |
+| `Inverter` | Flip SUCCESS ↔ FAILURE, pass RUNNING and SKIPPED |
+| `Retry(max_attempts)` | Re-tick child on FAILURE up to N times, returns RUNNING between attempts. A skipped child returns SKIPPED and does not count as an attempt |
 | `Timeout(duration)` | Return FAILURE if child exceeds `duration` seconds |
 | `RateController(hz)` | Rate-limit child ticking, return cached status between ticks |
-| `ForceSuccess` | Always return SUCCESS (unless child is RUNNING) |
-| `ForceFailure` | Always return FAILURE (unless child is RUNNING) |
+| `ForceSuccess` | Return SUCCESS once the child completes; pass RUNNING and SKIPPED |
+| `ForceFailure` | Return FAILURE once the child completes; pass RUNNING and SKIPPED |
+
+Every decorator, and `SubTree`, passes a skipped child's SKIPPED up unchanged — a child
+that did not run has no outcome to transform.
 
 ---
 

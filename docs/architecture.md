@@ -54,7 +54,7 @@ flowchart TB
     A["executor.tick_once()"]
     B["apply_pending_modifications()<br/><i>hot-swap queue drained first</i>"]
     C["tree.tick_once()<br/>root.execute_tick(), recursive"]
-    D["per node: t0 = monotonic()<br/>call tick(), update _status"]
+    D["per node: t0 = monotonic()<br/>check preconditions, else call tick()<br/>update _status"]
     E{"status<br/>changed?"}
     F["log_transition()<br/>tracer + subscribers"]
     G["inspector.on_node_tick()<br/><i>if an inspector is attached</i>"]
@@ -105,9 +105,14 @@ stateDiagram-v2
     SUCCESS --> RUNNING : ticked again
     FAILURE --> RUNNING : ticked again
 
+    IDLE --> SKIPPED : _skipIf true / _while false
+    RUNNING --> SKIPPED : _while false (halted first)
+    SKIPPED --> RUNNING : ticked again, no precondition applies
+
     RUNNING --> IDLE : halt()
     SUCCESS --> IDLE : halt() / reset_node()
     FAILURE --> IDLE : halt() / reset_node()
+    SKIPPED --> IDLE : halt() / reset_node()
 ```
 
 Two rules this diagram encodes, both enforced in `execute_tick()`:
@@ -121,6 +126,11 @@ Two rules this diagram encodes, both enforced in `execute_tick()`:
 
 A finished node that is ticked again simply takes its new result — no reset required.
 `SUCCESS` and `FAILURE` are resting states, not terminal ones.
+
+`SKIPPED` comes only from a precondition (`_skipIf`, `_while`) or from a control node or
+decorator passing a skipped child up. `_failureIf` / `_successIf` can likewise move a
+node straight to `FAILURE` / `SUCCESS` without calling `tick()`. A leaf whose own
+`tick()` returns `SKIPPED` raises `TypeError`, like `IDLE` or `None`.
 
 `halt()` is called by:
 

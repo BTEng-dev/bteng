@@ -11,6 +11,7 @@ _STATUS_CHAR = {
     "FAILURE": "✗",
     "RUNNING": "→",
     "IDLE":    "○",
+    "SKIPPED": "⤼",
 }
 
 

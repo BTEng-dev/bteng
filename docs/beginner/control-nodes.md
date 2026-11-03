@@ -233,16 +233,53 @@ tree = (
 
 | Decorator | Effect |
 |-----------|--------|
-| `Inverter` | Flips `SUCCESS` ↔ `FAILURE`; passes `RUNNING` through unchanged |
+| `Inverter` | Flips `SUCCESS` ↔ `FAILURE`; passes `RUNNING` and `SKIPPED` through unchanged |
 | `Retry(n)` | Re-ticks child on `FAILURE` up to `n` times; returns `FAILURE` after all attempts |
 | `Timeout(t)` | Returns `FAILURE` if child takes longer than `t` seconds |
 | `RateController(hz)` | Limits child ticking to `hz` ticks per second |
-| `ForceSuccess` | Always returns `SUCCESS` (passes `RUNNING` through) |
-| `ForceFailure` | Always returns `FAILURE` (passes `RUNNING` through) |
+| `ForceSuccess` | Returns `SUCCESS` once the child completes (passes `RUNNING` and `SKIPPED` through) |
+| `ForceFailure` | Returns `FAILURE` once the child completes (passes `RUNNING` and `SKIPPED` through) |
 
 A decorator scope must contain **exactly one** child before `.end()`. `TreeBuilder`
 raises `RuntimeError` at `build()` if a decorator scope has zero or more than one
 child.
+
+---
+
+## Skipping children with preconditions
+
+A precondition lets a node opt out of a tick without failing. The node returns
+`SKIPPED`, and its parent passes over it as if it were not there:
+
+```python
+bb = Blackboard()
+bb.set("battery", 90)
+
+tree = (
+    TreeBuilder(blackboard=bb)
+    .sequence("shift")
+        .action("Charge", lambda: NodeStatus.SUCCESS).skip_if("battery > 80")
+        .action("Work",   lambda: NodeStatus.SUCCESS)
+    .end()
+    .build()
+)
+executor = TreeExecutor()
+executor.set_tree(tree)
+executor.tick_once()   # Charge is skipped, Work runs → NodeStatus.SUCCESS
+```
+
+The same in XML: `<Action ID="Charge" _skipIf="battery &gt; 80"/>`.
+
+| Parent | A skipped child | Every child skipped |
+|---|---|---|
+| `Sequence`, `ReactiveSequence` | passed over, next child runs | `SKIPPED` |
+| `Fallback`, `ReactiveFallback` | passed over, next child runs | `SKIPPED` |
+| `Parallel` | left out of the thresholds | `SKIPPED` |
+| any decorator | `SKIPPED` passed up unchanged | — |
+
+There are four preconditions — `_failureIf`, `_successIf`, `_skipIf` and `_while` —
+described in [Core Concepts](../start-here/concepts.md#preconditions-and-skipped) and
+[XML: Preconditions](../reference/xml.md#preconditions).
 
 ---
 

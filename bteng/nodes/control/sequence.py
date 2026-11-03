@@ -11,7 +11,9 @@ class SequenceNode(ControlNode):
     * Child SUCCESS → advance to next child.
     * Child RUNNING → return RUNNING (resume next tick).
     * Child FAILURE → halt all, return FAILURE.
-    * All children SUCCESS → return SUCCESS.
+    * Child SKIPPED → passed over: advance to next child.
+    * All children done → return SUCCESS, or SKIPPED if every child was
+      skipped.
     """
 
     def __init__(self, name: str = "Sequence", children=None, config=None):
@@ -31,10 +33,12 @@ class SequenceNode(ControlNode):
                 self._current_idx = 0
                 return NodeStatus.FAILURE
 
-            # SUCCESS → advance
+            # SUCCESS or SKIPPED → advance
             self._current_idx += 1
 
         self._current_idx = 0
+        if self._all_children_skipped():
+            return NodeStatus.SKIPPED
         return NodeStatus.SUCCESS
 
     def halt(self) -> None:

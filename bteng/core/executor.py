@@ -197,7 +197,7 @@ class TreeExecutor:
             self._inject_thread_pool(self._tree.root, pool)
 
     def on_completion(self, callback: "TreeExecutor.CompletionCallback") -> None:
-        """Set a callback invoked once when tree reaches SUCCESS or FAILURE."""
+        """Set a callback invoked once when the tree stops RUNNING (SUCCESS, FAILURE or SKIPPED)."""
         self._completion_cb = callback
 
     # ── Manual execution ──────────────────────────────────────────────────────
@@ -209,7 +209,7 @@ class TreeExecutor:
         return self._do_tick()
 
     def tick_until_result(self, max_ticks: int = 0) -> NodeStatus:
-        """Tick repeatedly until root returns SUCCESS or FAILURE.
+        """Tick repeatedly until root returns SUCCESS, FAILURE or SKIPPED.
 
         Sleeps config.tick_interval between ticks so async background threads
         have time to complete.  max_ticks=0 means unlimited.

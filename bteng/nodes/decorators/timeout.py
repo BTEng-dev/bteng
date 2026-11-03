@@ -11,6 +11,8 @@ from bteng.core.node import DecoratorNode, NodeStatus
 class Timeout(DecoratorNode):
     """Halt child and return FAILURE if it runs longer than *duration* seconds.
 
+    Otherwise returns the child's status unchanged, SKIPPED included.
+
     ``duration`` is a declared input port, re-read every tick, so
     ``<Timeout duration="{budget}"/>`` resolves against the blackboard.
     ``msec`` remains a build-time literal (it is converted to seconds by the

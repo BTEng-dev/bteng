@@ -172,12 +172,12 @@ A decorator wraps a single child and modifies its result or its execution rate.
 
 | Decorator | Effect |
 |-----------|--------|
-| `Inverter` | Flips `SUCCESS` ↔ `FAILURE`; passes `RUNNING` through |
+| `Inverter` | Flips `SUCCESS` ↔ `FAILURE`; passes `RUNNING` and `SKIPPED` through |
 | `Retry(n)` | Re-ticks child on `FAILURE` up to `n` times; returns `FAILURE` after all attempts |
 | `Timeout(t)` | Returns `FAILURE` if the child takes longer than `t` seconds |
 | `RateController(hz)` | Limits how often the child is ticked |
-| `ForceSuccess` | Always returns `SUCCESS`; passes `RUNNING` through |
-| `ForceFailure` | Always returns `FAILURE`; passes `RUNNING` through |
+| `ForceSuccess` | Returns `SUCCESS` once the child completes; passes `RUNNING` and `SKIPPED` through |
+| `ForceFailure` | Returns `FAILURE` once the child completes; passes `RUNNING` and `SKIPPED` through |
 
 ```python
 # Retry an unreliable action up to three times
@@ -332,11 +332,40 @@ executor.stop_event_loop()
 
 ---
 
+## Preconditions and `SKIPPED`
+
+Any node can carry a precondition that decides its result before it runs. In XML
+they are attributes, in BehaviorTree.CPP spelling:
+
+```xml
+<Sequence>
+  <Action ID="Charge" _skipIf="battery &gt; 80"/>
+  <Action ID="Work"   _while="!emergency"/>
+</Sequence>
+```
+
+| Attribute | When true (or, for `_while`, false) |
+|---|---|
+| `_failureIf` | Returns `FAILURE` without running the node |
+| `_successIf` | Returns `SUCCESS` without running the node |
+| `_skipIf` | Returns `SKIPPED` without running the node |
+| `_while` | Returns `SKIPPED`; a `RUNNING` node is halted first |
+
+`SKIPPED` means "this node did not take part". A Sequence or Fallback passes over a
+skipped child as if it were not there, and returns `SKIPPED` itself only when every
+child was skipped. A tree without preconditions never produces `SKIPPED`.
+
+From Python, `TreeBuilder` has `.skip_if()`, `.success_if()`, `.failure_if()` and
+`.while_true()`, and any node has `set_precondition()`. See
+[XML: Preconditions](../reference/xml.md#preconditions) for the expression language.
+
+---
+
 ## Summary
 
 | Concept | Role |
 |---------|------|
-| `NodeStatus` | The return value of every tick: `SUCCESS`, `FAILURE`, or `RUNNING` |
+| `NodeStatus` | The return value of every tick: `SUCCESS`, `FAILURE`, `RUNNING`, or `SKIPPED` (precondition) |
 | Leaf node | Does real work: `ActionNode` (tasks) or `ConditionNode` (checks) |
 | Control node | Routes ticks: `Sequence` (AND), `Fallback` (OR), `Parallel` (all) |
 | Decorator | Wraps one child and modifies its behavior |

@@ -16,7 +16,10 @@ from bteng.core.node import (
     ControlNode,
     DecoratorNode,
     LeafNode,
+    PreCond,
+    PreconditionError,
 )
+from bteng.core.expression import Expression, ExpressionError, compile_expression
 
 # ── Legacy engine (backward compatible) ───────────────────────────────────────
 from bteng.core.engine import BehaviorTreeEngine
@@ -117,6 +120,8 @@ __all__ = [
     "InputPort", "OutputPort", "BidirectionalPort",
     # ── Base classes ─────────────────────────────────────────────────────────
     "TreeNode", "ControlNode", "DecoratorNode", "LeafNode",
+    # ── Preconditions ────────────────────────────────────────────────────────
+    "PreCond", "PreconditionError", "Expression", "ExpressionError", "compile_expression",
     # ── Engine (legacy) ──────────────────────────────────────────────────────
     "BehaviorTreeEngine",
     # ── Tree / Executor / Builder ────────────────────────────────────────────

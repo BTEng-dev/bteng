@@ -36,7 +36,8 @@ class ReactiveSequenceNode(ControlNode):
     Conditions earlier in the sequence can interrupt a running action.
     * Child FAILURE → halt subsequent children, return FAILURE.
     * Child RUNNING → halt subsequent children, return RUNNING.
-    * All SUCCESS → return SUCCESS.
+    * Child SKIPPED → passed over.
+    * All done → return SUCCESS, or SKIPPED if every child was skipped.
 
     THE REACTIVE CONTRACT, PRECISELY
     --------------------------------
@@ -94,6 +95,12 @@ class ReactiveSequenceNode(ControlNode):
                 return NodeStatus.RUNNING
 
         self._clear_running()
+        return self._done()
+
+    def _done(self) -> NodeStatus:
+        """Result once every child has been passed: SUCCESS, or SKIPPED if all skipped."""
+        if self._all_children_skipped():
+            return NodeStatus.SKIPPED
         return NodeStatus.SUCCESS
 
     def _fast_tick(self) -> NodeStatus:
@@ -128,7 +135,7 @@ class ReactiveSequenceNode(ControlNode):
             self._halt_from(idx + 1)
             return NodeStatus.FAILURE
 
-        # SUCCESS — continue evaluating remaining children
+        # SUCCESS or SKIPPED — continue evaluating remaining children
         for i in range(idx + 1, len(self._children)):
             status = self._children[i].execute_tick()
             if status == NodeStatus.FAILURE:
@@ -140,7 +147,7 @@ class ReactiveSequenceNode(ControlNode):
                 self._subscribe()
                 return NodeStatus.RUNNING
 
-        return NodeStatus.SUCCESS
+        return self._done()
 
     def _on_halt(self) -> None:
         self._clear_running()

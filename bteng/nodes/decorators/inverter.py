@@ -6,7 +6,7 @@ from bteng.core.node import DecoratorNode, NodeStatus
 
 
 class Inverter(DecoratorNode):
-    """Flip SUCCESS ↔ FAILURE. Pass RUNNING through."""
+    """Flip SUCCESS ↔ FAILURE. Pass RUNNING and SKIPPED through."""
 
     def __init__(self, name: str = "Inverter", child=None, config=None):
         super().__init__(name, child, config)

@@ -67,6 +67,11 @@ class ParallelNode(ControlNode):
     the node decides (SUCCESS if the success threshold was met, else FAILURE)
     as soon as every child has completed.
 
+    Skipped children (a precondition said SKIPPED) are passed over: they are
+    left out of the child count before both thresholds are applied, and they
+    are re-ticked every tick, like RUNNING ones, so a child whose ``_skipIf``
+    turns false joins in.  If every child is skipped the node returns SKIPPED.
+
     With no children the node returns SUCCESS: "all children succeeded" is
     vacuously true, which is the documented meaning of the default threshold,
     and it matches SequenceNode([]) → SUCCESS.  (FallbackNode([]) → FAILURE
@@ -105,13 +110,15 @@ class ParallelNode(ControlNode):
         except (TypeError, ValueError):
             return self._raw_success_threshold
 
-    def _effective_thresholds(self) -> Tuple[int, int]:
-        """Return (success_threshold, failure_threshold) for the live child count.
+    def _effective_thresholds(self, n: Optional[int] = None) -> Tuple[int, int]:
+        """Return (success_threshold, failure_threshold) for *n* children.
 
-        Both are clamped to the number of children; an unreachable threshold is
-        what used to livelock the node.
+        *n* defaults to the live child count; tick() passes the number of
+        children that were not skipped.  Both thresholds are clamped to it; an
+        unreachable threshold is what used to livelock the node.
         """
-        n = len(self._children)
+        if n is None:
+            n = len(self._children)
         if n == 0:
             return 0, 0
 
@@ -150,10 +157,9 @@ class ParallelNode(ControlNode):
             # (what REQUIRE_ONE_SUCCESS used to do) can never be escaped.
             return NodeStatus.SUCCESS
 
-        success_threshold, failure_threshold = self._effective_thresholds()
-
         success_count = 0
         failure_count = 0
+        skipped_count = 0
         for child in self._children:
             if child.status == NodeStatus.SUCCESS:
                 success_count += 1
@@ -167,7 +173,14 @@ class ParallelNode(ControlNode):
                 success_count += 1
             elif child_status == NodeStatus.FAILURE:
                 failure_count += 1
+            elif child_status == NodeStatus.SKIPPED:
+                skipped_count += 1
 
+        # Skipped children take no part: count only the ones that are active.
+        n = len(self._children) - skipped_count
+        if n == 0:
+            return self._finish_with(NodeStatus.SKIPPED)
+        success_threshold, failure_threshold = self._effective_thresholds(n)
         completed = success_count + failure_count
 
         if self._policy is ParallelPolicy.REQUIRE_ALL_COMPLETE:
@@ -192,9 +205,12 @@ class ParallelNode(ControlNode):
         return NodeStatus.RUNNING
 
     def _finish(self, succeeded: bool) -> NodeStatus:
+        return self._finish_with(NodeStatus.SUCCESS if succeeded else NodeStatus.FAILURE)
+
+    def _finish_with(self, result: NodeStatus) -> NodeStatus:
         self._halt_running_children()
         self._reset_children_status()
-        return NodeStatus.SUCCESS if succeeded else NodeStatus.FAILURE
+        return result
 
     def halt(self) -> None:
         if self._status == NodeStatus.RUNNING:

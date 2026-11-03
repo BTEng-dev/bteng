@@ -88,7 +88,7 @@ but they are not required to get started.
 
 | Concept | Role |
 |---------|------|
-| `NodeStatus` | The return value of every node tick: `SUCCESS`, `FAILURE`, `RUNNING` |
+| `NodeStatus` | The return value of every node tick: `SUCCESS`, `FAILURE`, `RUNNING`, or `SKIPPED` when a precondition stopped the node |
 | Control node | Routes ticks to children: `Sequence` (AND), `Fallback` (OR), `Parallel` |
 | Leaf node | Does actual work: `ActionNode` (tasks) or `ConditionNode` (checks) |
 | Blackboard | Shared data store; nodes communicate through named keys |

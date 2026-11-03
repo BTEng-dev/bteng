@@ -33,6 +33,11 @@ Port remapping:
   - ``attr="{key}"``  → blackboard lookup / write of *key*
   - ``attr="value"``  → static parameter
 
+Preconditions (any element, BehaviorTree.CPP spelling):
+  - ``_failureIf="expr"``, ``_successIf="expr"``, ``_skipIf="expr"``,
+    ``_while="expr"`` — see ``bteng.core.expression`` for the language.
+  - Every other attribute starting with ``_`` is reserved and rejected.
+
 Whether ``attr="{key}"`` becomes an *input* or an *output* port is resolved in
 this order:
 
@@ -60,7 +65,8 @@ import xml.etree.ElementTree as ET
 from typing import Any, Dict, List, Optional, Tuple
 
 from bteng.blackboard.blackboard import Blackboard
-from bteng.core.node import NodeConfig, TreeNode
+from bteng.core.expression import ExpressionError, compile_expression
+from bteng.core.node import NodeConfig, PreCond, TreeNode
 from bteng.factory.factory import NodeFactory
 
 _LOG = logging.getLogger(__name__)
@@ -79,6 +85,15 @@ _GENERIC_TAG = "Node"
 
 # Attributes that are XML meta (not node ports/params)
 _META_ATTRS = {"name", "ID", "type"}
+
+# Attributes starting with "_" are reserved for pre/postconditions and never
+# become ports or params.
+_PRECOND_ATTRS = {c.value: c for c in PreCond}
+_POSTCOND_ATTRS = {"_onSuccess", "_onFailure", "_onHalted", "_post"}
+
+
+def _is_reserved(attr: str) -> bool:
+    return attr in _META_ATTRS or attr.startswith("_")
 
 _BB_REF_RE = re.compile(r"^\{(\w+)\}$")
 # Anything shaped like a blackboard reference, including malformed ones such as
@@ -347,6 +362,37 @@ class XMLTreeParser:
         return {**seeded, **declared}
 
     def _build_node(self, el: ET.Element, bb: Blackboard) -> TreeNode:
+        node = self._build_node_body(el, bb)
+        self._apply_preconditions(node, el)
+        return node
+
+    @staticmethod
+    def _apply_preconditions(node: TreeNode, el: ET.Element) -> None:
+        """Compile ``_failureIf``/``_successIf``/``_skipIf``/``_while`` onto *node*.
+
+        Runs at build time, so a malformed expression or an unknown ``_``
+        attribute fails the load with the element named, not a later tick.
+        """
+        for attr, val in el.attrib.items():
+            if not attr.startswith("_"):
+                continue
+            cond = _PRECOND_ATTRS.get(attr)
+            if cond is None:
+                if attr in _POSTCOND_ATTRS:
+                    raise ValueError(
+                        f"<{el.tag} {attr}=...>: postconditions are not supported yet "
+                        f"(supported: {', '.join(_PRECOND_ATTRS)})"
+                    )
+                raise ValueError(
+                    f"<{el.tag} {attr}=...>: unknown attribute; names starting with "
+                    f"'_' are reserved (supported: {', '.join(_PRECOND_ATTRS)})"
+                )
+            try:
+                node.set_precondition(cond, compile_expression(val))
+            except ExpressionError as exc:
+                raise ValueError(f"<{el.tag} {attr}={val!r}>: {exc}") from None
+
+    def _build_node_body(self, el: ET.Element, bb: Blackboard) -> TreeNode:
         tag = el.tag
         node_name = el.get("name", tag)
         node_id = el.get("ID", tag)
@@ -406,7 +452,7 @@ class XMLTreeParser:
         remapping: Dict[str, str] = {}
         static_vals: Dict[str, Any] = {}
         for attr, val in el.attrib.items():
-            if attr in _META_ATTRS:
+            if _is_reserved(attr):
                 continue
             bb_key, is_ref = _parse_attr(val)
             if is_ref:
@@ -432,7 +478,10 @@ class XMLTreeParser:
         name = el.get("name", subtree_id)
         from bteng.nodes.subtree import SubTree
 
-        return SubTree(name=name, child=subtree_root)
+        # The SubTree node itself lives in the *parent* scope: preconditions
+        # written on the <SubTree> element read the caller's blackboard.
+        return SubTree(name=name, child=subtree_root,
+                       config=NodeConfig(blackboard=parent_bb))
 
     def _build_generic(
         self, node_type: str, name: str, el: ET.Element, bb: Blackboard
@@ -452,7 +501,7 @@ class XMLTreeParser:
                     params[port.name] = port.default
 
         for attr, val in el.attrib.items():
-            if attr in _META_ATTRS:
+            if _is_reserved(attr):
                 continue
             bb_key, is_ref = _parse_attr(val)
             if is_ref:
@@ -511,7 +560,7 @@ class XMLTreeParser:
         params: Dict[str, Any] = {}
         input_ports: Dict[str, str] = {}
         for attr, val in el.attrib.items():
-            if attr in _META_ATTRS:
+            if _is_reserved(attr):
                 continue
             key, is_ref = _parse_attr(val)
             if is_ref:

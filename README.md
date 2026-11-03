@@ -65,7 +65,7 @@ preconditions, fallbacks, retries and recovery paths rather than one large contr
 | **Leaf nodes** | `ActionNode`, `ConditionNode`, `StatefulActionNode`, `AsyncActionNode` |
 | **Blackboard** | Scoped, observable, provenance history, schema validation, change subscriptions |
 | **Builder API** | Fluent `TreeBuilder` for programmatic tree construction |
-| **XML loader** | Full XML parser with port-default resolution and subtree support |
+| **XML loader** | Full XML parser with port-default resolution, subtree support and BehaviorTree.CPP-style preconditions (`_skipIf`, `_while`, …) |
 | **Factory** | `@register_node` decorator, `NodeManifest`, dynamic plugin loading |
 | **Introspection** | `Inspector` — per-node stats, active-path tracking, explain log |
 | **Logging** | `Logger` — console and JSON-lines sinks, auto-wired to Inspector |
@@ -143,7 +143,11 @@ Every node returns a `NodeStatus` each tick:
 | `SUCCESS` | Node completed successfully |
 | `FAILURE` | Node failed |
 | `RUNNING` | Node is active and must be ticked again |
+| `SKIPPED` | A precondition (`_skipIf`, `_while`) stopped the node; parents pass over it |
 | `IDLE` | Node is inactive or has been halted |
+
+`SKIPPED` only appears in trees that use preconditions — see
+[Preconditions](docs/reference/xml.md#preconditions).
 
 ### Control nodes
 
@@ -152,6 +156,9 @@ Every node returns a `NodeStatus` each tick:
 | `Sequence` | Ticks children left-to-right; stops at first `FAILURE` or `RUNNING` |
 | `Fallback` / `Selector` | Ticks children left-to-right; stops at first `SUCCESS` or `RUNNING` |
 | `Parallel` | Ticks all children simultaneously with configurable success/failure thresholds |
+
+Every control node passes over a `SKIPPED` child, and returns `SKIPPED` itself when
+all of its children were skipped.
 | `ReactiveSequence` | Restarts from child[0] every tick; earlier conditions interrupt later actions |
 | `ReactiveFallback` | Restarts from child[0] every tick; higher-priority child can preempt |
 
@@ -159,12 +166,12 @@ Every node returns a `NodeStatus` each tick:
 
 | Decorator | Purpose |
 |-----------|---------|
-| `Inverter` | Swaps `SUCCESS` ↔ `FAILURE`; passes `RUNNING` unchanged |
+| `Inverter` | Swaps `SUCCESS` ↔ `FAILURE`; passes `RUNNING` and `SKIPPED` unchanged |
 | `Retry(max_attempts)` | Retries child on `FAILURE` up to N times |
 | `Timeout(duration)` | Returns `FAILURE` if child exceeds duration (seconds) |
 | `RateController(hz)` | Rate-limits child ticking; returns cached status between ticks |
-| `ForceSuccess` | Always returns `SUCCESS` unless child is `RUNNING` |
-| `ForceFailure` | Always returns `FAILURE` unless child is `RUNNING` |
+| `ForceSuccess` | Returns `SUCCESS` once the child completes; passes `RUNNING` and `SKIPPED` |
+| `ForceFailure` | Returns `FAILURE` once the child completes; passes `RUNNING` and `SKIPPED` |
 
 ### Blackboard
 

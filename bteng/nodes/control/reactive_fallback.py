@@ -36,7 +36,8 @@ class ReactiveFallbackNode(ControlNode):
     A higher-priority child succeeding can interrupt a running lower-priority child.
     * Child SUCCESS → halt subsequent children, return SUCCESS.
     * Child RUNNING → halt subsequent children, return RUNNING.
-    * All FAILURE → return FAILURE.
+    * Child SKIPPED → passed over.
+    * All done → return FAILURE, or SKIPPED if every child was skipped.
 
     THE REACTIVE CONTRACT, PRECISELY
     --------------------------------
@@ -93,6 +94,12 @@ class ReactiveFallbackNode(ControlNode):
                 return NodeStatus.RUNNING
 
         self._clear_running()
+        return self._done()
+
+    def _done(self) -> NodeStatus:
+        """Result once every child has been passed: FAILURE, or SKIPPED if all skipped."""
+        if self._all_children_skipped():
+            return NodeStatus.SKIPPED
         return NodeStatus.FAILURE
 
     def _fast_tick(self) -> NodeStatus:
@@ -127,7 +134,7 @@ class ReactiveFallbackNode(ControlNode):
             self._halt_from(idx + 1)
             return NodeStatus.SUCCESS
 
-        # FAILURE — continue evaluating remaining children
+        # FAILURE or SKIPPED — continue evaluating remaining children
         for i in range(idx + 1, len(self._children)):
             status = self._children[i].execute_tick()
             if status == NodeStatus.SUCCESS:
@@ -139,7 +146,7 @@ class ReactiveFallbackNode(ControlNode):
                 self._subscribe()
                 return NodeStatus.RUNNING
 
-        return NodeStatus.FAILURE
+        return self._done()
 
     def _on_halt(self) -> None:
         self._clear_running()

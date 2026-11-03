@@ -11,7 +11,9 @@ class FallbackNode(ControlNode):
     * Child FAILURE → advance to next child.
     * Child RUNNING → return RUNNING (resume next tick).
     * Child SUCCESS → halt remaining, return SUCCESS.
-    * All children FAILURE → return FAILURE.
+    * Child SKIPPED → passed over: advance to next child.
+    * All children done → return FAILURE, or SKIPPED if every child was
+      skipped.
     """
 
     def __init__(self, name: str = "Fallback", children=None, config=None):
@@ -31,10 +33,12 @@ class FallbackNode(ControlNode):
             if status == NodeStatus.RUNNING:
                 return NodeStatus.RUNNING
 
-            # FAILURE → advance
+            # FAILURE or SKIPPED → advance
             self._current_idx += 1
 
         self._current_idx = 0
+        if self._all_children_skipped():
+            return NodeStatus.SKIPPED
         return NodeStatus.FAILURE
 
     def halt(self) -> None:

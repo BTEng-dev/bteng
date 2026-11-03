@@ -45,6 +45,7 @@ _ANSI = {
     NodeStatus.FAILURE: "\033[31m",  # red
     NodeStatus.RUNNING: "\033[33m",  # yellow
     NodeStatus.IDLE:    "\033[0m",   # reset
+    NodeStatus.SKIPPED: "\033[90m",  # grey
 }
 _RESET = "\033[0m"
 
@@ -129,7 +130,7 @@ class Logger:
     ) -> None:
         """Convenience: record a node status transition (the common case)."""
         level = LogLevel.DEBUG
-        if to in (NodeStatus.SUCCESS, NodeStatus.FAILURE):
+        if to in (NodeStatus.SUCCESS, NodeStatus.FAILURE, NodeStatus.SKIPPED):
             level = LogLevel.INFO
         self.log(LogEntry(
             timestamp=time.monotonic(), level=level,

@@ -90,6 +90,20 @@ After adding a leaf node that uses typed ports, chain `.map()` / `.map_output()`
     .literal("speed", 1.05)           # static parameter
 ```
 
+## Preconditions
+
+`.skip_if()`, `.success_if()`, `.failure_if()` and `.while_true()` attach a precondition
+to the most recently added node (leaf or scope opener). Each takes an expression string
+or a callable that receives the node:
+
+```python
+.action("Charge", charge).skip_if("battery > 80")
+.action("Work", work).while_true(lambda n: n.blackboard.get("shift_active"))
+```
+
+An expression reads the node's blackboard, so construct the builder with one
+(`TreeBuilder(blackboard=bb)`). See [Nodes: Preconditions](nodes.md#preconditions).
+
 ---
 
 ## Full method reference
@@ -113,6 +127,10 @@ After adding a leaf node that uses typed ports, chain `.map()` / `.map_output()`
 | `map(port, key)` | Map input port to blackboard key |
 | `map_output(port, key)` | Map output port to blackboard key |
 | `literal(port, value)` | Set a static port parameter |
+| `skip_if(pred)` | `_skipIf` on the last node: SKIPPED without ticking when true |
+| `success_if(pred)` | `_successIf` on the last node: SUCCESS without ticking when true |
+| `failure_if(pred)` | `_failureIf` on the last node: FAILURE without ticking when true |
+| `while_true(pred)` | `_while` on the last node: SKIPPED (halting it if RUNNING) when false |
 | `end()` | Close the current scope |
 | `build()` | Finalize and return `Tree` |
 

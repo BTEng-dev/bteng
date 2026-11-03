@@ -1,6 +1,37 @@
 # Changelog
 
-## 0.3.2 (unreleased)
+## 0.3.3 (2026-11-03)
+
+### `SKIPPED` status and preconditions
+
+BTEng gains BehaviorTree.CPP v4's fifth status and the four preconditions that produce
+it. The design, and where it deliberately differs from BehaviorTree.CPP, is in
+[docs/design/skipped-status.md](design/skipped-status.md).
+
+- `NodeStatus.SKIPPED`: the node did not take part. Sequence, Fallback and both
+  reactive variants pass over a skipped child and return `SKIPPED` when every child
+  was skipped. Parallel leaves skipped children out of its thresholds. Every decorator
+  and `SubTree` passes `SKIPPED` up; `Retry` does not count it as an attempt.
+- Preconditions `_failureIf`, `_successIf`, `_skipIf`, `_while` as XML attributes on
+  any element, as `TreeBuilder.failure_if()` / `success_if()` / `skip_if()` /
+  `while_true()`, and as `TreeNode.set_precondition(PreCond.X, ...)`.
+- A small expression language for them (`bteng.core.expression`): comparisons,
+  `&&`/`||`/`!` or `and`/`or`/`not`, arithmetic, literals, blackboard keys. Standard
+  library only, no `eval()`. Bad expressions fail when the tree is built.
+- A key missing from the blackboard raises `PreconditionError`, as BehaviorTree.CPP
+  throws `Variable not found`; it is never read as false.
+- XML attributes starting with `_` are now reserved. An unknown one, or a
+  BehaviorTree.CPP postcondition (`_onSuccess`, `_onFailure`, `_onHalted`, `_post`;
+  not supported yet), fails the load instead of becoming a param.
+- Introspection: `NodeStats.skipped_count`, an automatic `ExplainEntry` when a
+  precondition decides, `⤼` in `ascii_tree()`, grey in the coloured logger.
+
+> [!WARNING]
+> **Behaviour note for custom control nodes.** Code that treats "not SUCCESS" as
+> failure will misread `SKIPPED`. It can only meet `SKIPPED` in a tree that uses
+> preconditions; trees without them behave exactly as before.
+
+## 0.3.2 (2026-08-24)
 
 First release from the relaunched repository. No functional change from 0.3.1 — the
 engine, the node library, and the 562-test suite are carried over unchanged.

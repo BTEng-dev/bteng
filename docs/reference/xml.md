@@ -196,6 +196,62 @@ class MoveJ(StatefulActionNode):
 
 ---
 
+## Preconditions
+
+Any element — leaf, control node, decorator or `<SubTree>` — can carry up to four
+precondition attributes. The names and meaning follow BehaviorTree.CPP v4.
+
+```xml
+<Sequence>
+  <Action ID="Charge" _skipIf="battery &gt; 80"/>
+  <Action ID="Dock"   _successIf="docked"/>
+  <Action ID="Work"   _failureIf="emergency" _while="shift_active"/>
+</Sequence>
+```
+
+| Attribute | Checked | Result |
+|---|---|---|
+| `_failureIf` | when the node is not `RUNNING` | true → `FAILURE`, node not ticked |
+| `_successIf` | when the node is not `RUNNING` | true → `SUCCESS`, node not ticked |
+| `_skipIf` | when the node is not `RUNNING` | true → `SKIPPED`, node not ticked |
+| `_while` | every tick | false → `SKIPPED`; a `RUNNING` node is halted first |
+
+They are checked in the order above; the first that applies decides. While a node is
+`RUNNING`, only `_while` is checked, so a `_skipIf` that turns true mid-action does not
+interrupt it — use `_while` for that.
+
+A control node passes over a `SKIPPED` child, and returns `SKIPPED` itself only if every
+child was skipped. Decorators pass `SKIPPED` up unchanged. See
+[Nodes: Preconditions](nodes.md#preconditions) for the full rules.
+
+### Expression language
+
+| Allowed | Example |
+|---|---|
+| Comparisons | `battery < 20`, `state == 'DOCKED'`, `0 < x <= 5` |
+| Logic | `&&`, `\|\|`, `!` — or `and`, `or`, `not` |
+| Arithmetic | `+ - * / %`, unary `-` |
+| Literals | numbers, `'single'` or `"double"` quoted strings, `true` / `false` |
+| Names | a bare name is a blackboard key: `battery` reads `bb.get("battery")` |
+
+Function calls, attribute access, indexing and assignment are rejected. Remember to
+escape `<`, `>` and `&` inside an XML attribute: `&lt;`, `&gt;`, `&amp;`.
+
+> [!WARNING]
+> A name that is not on the blackboard when the expression runs raises
+> `PreconditionError`, naming the node, the attribute and the key. It is never read as
+> false: a typo in a key name would otherwise silently disable the condition.
+
+Errors are reported early where possible: a malformed or forbidden expression, an
+unknown attribute starting with `_` (all such names are reserved), and the
+BehaviorTree.CPP postconditions `_onSuccess`, `_onFailure`, `_onHalted` and `_post`
+(not supported yet) all fail when the file is parsed.
+
+A `<SubTree>`'s preconditions read the **calling** tree's blackboard, not the
+subtree's own scope.
+
+---
+
 ## Generic Node Syntax
 
 ```xml

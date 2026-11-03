@@ -6,7 +6,7 @@ import uuid
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import TYPE_CHECKING, Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Union
 
 if TYPE_CHECKING:
     from bteng.blackboard.blackboard import Blackboard
@@ -25,6 +25,28 @@ class NodeStatus(Enum):
     RUNNING = "RUNNING"
     SUCCESS = "SUCCESS"
     FAILURE = "FAILURE"
+    SKIPPED = "SKIPPED"   # a precondition stopped the node; see PreCond
+
+
+class PreCond(Enum):
+    """The four preconditions, in the order they are checked.
+
+    The value is the XML attribute name (BehaviorTree.CPP spelling).
+    FAILURE_IF, SUCCESS_IF and SKIP_IF are checked only when the node is not
+    RUNNING; WHILE is checked on every tick.
+    """
+    FAILURE_IF = "_failureIf"
+    SUCCESS_IF = "_successIf"
+    SKIP_IF    = "_skipIf"
+    WHILE      = "_while"
+
+
+class PreconditionError(RuntimeError):
+    """A precondition could not be evaluated (missing key, type error, ...)."""
+
+
+# A precondition predicate receives the node and returns truthy/falsy.
+Predicate = Callable[["TreeNode"], Any]
 
 
 class NodeType(Enum):
@@ -130,6 +152,7 @@ class NodeConfig:
     output_ports: Dict[str, str] = field(default_factory=dict)   # port → bb_key
     params:       Dict[str, Any] = field(default_factory=dict)   # port → static value
     node_id:      int = 0          # numeric ID assigned by TreeBuilder/XMLParser
+    preconditions: Dict[PreCond, Predicate] = field(default_factory=dict)
 
 
 # ── TreeNode ──────────────────────────────────────────────────────────────────
@@ -156,29 +179,38 @@ class TreeNode(ABC):
     # ── Public execution interface ────────────────────────────────────────────
 
     def execute_tick(self) -> NodeStatus:
-        """Primary tick entry point. Records timing, delegates to tick().
+        """Primary tick entry point. Checks preconditions, records timing, delegates to tick().
+
+        Preconditions (see set_precondition) are checked first; when one decides
+        the result, tick() is not called at all.
 
         Raises TypeError if tick() did not return one of RUNNING / SUCCESS /
-        FAILURE. A missing return path yields None, and control nodes read that
-        as "not RUNNING, not FAILURE" — i.e. they walk straight past the node
-        and the tree reports SUCCESS. Failing at the offending node beats a
-        wrong result three levels up: that silent path is what hid a first-tick
-        bug in bteng-ros2's RosActionNode for a whole release.
+        FAILURE (control nodes and decorators may also return SKIPPED, to pass
+        up a skipped child).  A missing return path yields None, and control
+        nodes read that as "not RUNNING, not FAILURE" — i.e. they walk straight
+        past the node and the tree reports SUCCESS. Failing at the offending
+        node beats a wrong result three levels up: that silent path is what hid
+        a first-tick bug in bteng-ros2's RosActionNode for a whole release.
 
         NodeStatus.IDLE is rejected for the same reason: it is a *resting*
         state, not a tick result, and every control node misreads it exactly
         like None (a Sequence advances, a Fallback advances, a Parallel never
         completes, a decorator propagates it upward).
+
+        A leaf returning SKIPPED is rejected too: only a precondition skips a
+        node.  A leaf that wants to opt out should be given ``_skipIf``.
         """
         t0 = time.monotonic()
         prev = self._status
-        new_status = self.tick()
-        if new_status not in (
-            NodeStatus.RUNNING, NodeStatus.SUCCESS, NodeStatus.FAILURE
-        ):
-            raise TypeError(
-                f"{type(self).__name__}.tick() returned {new_status!r}, expected NodeStatus"
-            )
+        decided = self._check_preconditions() if self._config.preconditions else None
+        if decided is not None:
+            new_status = decided
+        else:
+            new_status = self.tick()
+            if new_status not in self._allowed_results():
+                raise TypeError(
+                    f"{type(self).__name__}.tick() returned {new_status!r}, expected NodeStatus"
+                )
         self._status = new_status
 
         # Update per-node metrics
@@ -196,8 +228,94 @@ class TreeNode(ABC):
                 t0,
                 self._feedback_message,
             )
+            if decided is not None:
+                event = {
+                    NodeStatus.SKIPPED: "skipped",
+                    NodeStatus.SUCCESS: "succeeded",
+                    NodeStatus.FAILURE: "failed",
+                }[decided]
+                self._inspector.add_explanation(
+                    self.uid, self.name, event, self._feedback_message,
+                )
 
         return new_status
+
+    _TICK_RESULTS = (NodeStatus.RUNNING, NodeStatus.SUCCESS, NodeStatus.FAILURE)
+    _COMPOSITE_RESULTS = _TICK_RESULTS + (NodeStatus.SKIPPED,)
+
+    def _allowed_results(self) -> tuple:
+        if isinstance(self, (ControlNode, DecoratorNode)):
+            return self._COMPOSITE_RESULTS
+        return self._TICK_RESULTS
+
+    # ── Preconditions ────────────────────────────────────────────────────────
+
+    def set_precondition(
+        self, cond: PreCond, predicate: Union[str, Predicate, None],
+    ) -> None:
+        """Attach (or, with None, remove) a precondition.
+
+        *predicate* is either an expression string, compiled now so a bad one
+        fails here rather than on a tick (see bteng.core.expression), or a
+        callable that receives this node and returns a truthy value::
+
+            node.set_precondition(PreCond.SKIP_IF, "battery < 20")
+            node.set_precondition(PreCond.WHILE, lambda n: n.blackboard.get("armed"))
+        """
+        if not isinstance(cond, PreCond):
+            raise TypeError(f"expected a PreCond, got {cond!r}")
+        if predicate is None:
+            self._config.preconditions.pop(cond, None)
+            return
+        if isinstance(predicate, str):
+            from bteng.core.expression import compile_expression
+            predicate = compile_expression(predicate)
+        elif not callable(predicate):
+            raise TypeError(
+                f"precondition must be an expression string or a callable, got {predicate!r}"
+            )
+        self._config.preconditions[cond] = predicate
+
+    @property
+    def preconditions(self) -> Dict[PreCond, Predicate]:
+        """The attached preconditions (a copy)."""
+        return dict(self._config.preconditions)
+
+    def _check_preconditions(self) -> Optional[NodeStatus]:
+        """Return the status a precondition decides, or None to tick normally.
+
+        Order: FAILURE_IF, SUCCESS_IF, SKIP_IF (only when not RUNNING), then
+        WHILE (every tick).  WHILE turning false on a RUNNING node halts it
+        before reporting SKIPPED.
+        """
+        pre = self._config.preconditions
+        running = self._status == NodeStatus.RUNNING
+        if not running:
+            for cond, result in (
+                (PreCond.FAILURE_IF, NodeStatus.FAILURE),
+                (PreCond.SUCCESS_IF, NodeStatus.SUCCESS),
+                (PreCond.SKIP_IF,    NodeStatus.SKIPPED),
+            ):
+                fn = pre.get(cond)
+                if fn is not None and self._eval_precondition(cond, fn):
+                    self.set_feedback_message(f"{cond.value}: {_describe(fn)} was true")
+                    return result
+        fn = pre.get(PreCond.WHILE)
+        if fn is not None and not self._eval_precondition(PreCond.WHILE, fn):
+            if running:
+                self.halt()
+            self.set_feedback_message(f"{PreCond.WHILE.value}: {_describe(fn)} was false")
+            return NodeStatus.SKIPPED
+        return None
+
+    def _eval_precondition(self, cond: PreCond, fn: Predicate) -> bool:
+        try:
+            return bool(fn(self))
+        except Exception as exc:
+            raise PreconditionError(
+                f"{type(self).__name__} {self.name!r}: {cond.value}="
+                f"{_describe(fn)!r} failed: {exc}"
+            ) from exc
 
     @abstractmethod
     def tick(self) -> NodeStatus:
@@ -376,6 +494,14 @@ class TreeNode(ABC):
         return f"{type(self).__name__}(name={self.name!r}, status={self._status.value})"
 
 
+def _describe(fn: Predicate) -> str:
+    """Human-readable form of a predicate: its source text, else its name."""
+    source = getattr(fn, "source", None)
+    if isinstance(source, str):
+        return source
+    return getattr(fn, "__name__", repr(fn))
+
+
 # ── Intermediate base classes ─────────────────────────────────────────────────
 
 class ControlNode(TreeNode):
@@ -405,6 +531,18 @@ class ControlNode(TreeNode):
 
     def get_children(self) -> List[TreeNode]:
         return self._children
+
+    def _all_children_skipped(self) -> bool:
+        """True when there is at least one child and every child is SKIPPED.
+
+        Read from the children's own statuses, so it covers children ticked in
+        earlier ticks of the same activation too.  A control node that would
+        otherwise report its "ran out of children" result returns SKIPPED
+        instead when this holds.
+        """
+        return bool(self._children) and all(
+            c.status is NodeStatus.SKIPPED for c in self._children
+        )
 
     def tip(self) -> Optional[TreeNode]:
         """Return the deepest RUNNING node in this subtree, else None.

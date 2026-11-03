@@ -85,7 +85,7 @@ needed.
 | Level | When used |
 |-------|-----------|
 | `DEBUG` | Every tick event |
-| `INFO` | Status transitions (IDLE→RUNNING, RUNNING→SUCCESS, etc.) |
+| `INFO` | A node finishing: transitions to SUCCESS, FAILURE or SKIPPED |
 | `WARNING` | Soft errors (port missing but has default, etc.) |
 | `ERROR` | Hard errors, unexpected states |
 
@@ -171,6 +171,9 @@ while True:
   "reason": ""
 }
 ```
+
+`status` is one of `RUNNING`, `SUCCESS`, `FAILURE`, `SKIPPED` or `IDLE`. Subscribers
+written before `SKIPPED` existed should accept the new value.
 
 Topic prefix: `bteng ` (with trailing space).
 Publisher uses a background thread with a bounded queue (1 000 entries); oldest records

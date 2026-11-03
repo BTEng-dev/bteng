@@ -61,6 +61,7 @@ New users: follow the start-here path in order. Each page builds on the previous
 | Run blocking I/O without stalling the tick loop | [Async action](recipes/async-action.md) |
 | Reuse the same behavior with different inputs | [Subtree reuse](recipes/subtree-reuse.md) |
 | Define nodes in Python, load from XML | [XML tree from Python nodes](recipes/xml-tree-from-python-nodes.md) |
+| Skip a node, or end it early, from a blackboard condition | [Preconditions](reference/xml.md#preconditions) |
 
 ## Advanced — go deeper when you need to
 
@@ -99,6 +100,7 @@ New users: follow the start-here path in order. Each page builds on the previous
 | Node library | Sequence, Fallback, Parallel, decorators, actions, conditions |
 | State sharing | Thread-safe blackboard with child scopes, remapping, and history |
 | Reactive behavior | `ReactiveSequenceNode` and `ReactiveFallbackNode` |
+| Preconditions | `_skipIf`, `_successIf`, `_failureIf`, `_while` and the `SKIPPED` status, as in BehaviorTree.CPP v4 |
 | Long-running work | `StatefulActionNode`, `AsyncActionNode`, cancellation token, thread pool |
 | Observability | Inspector, logger, execution tracer, optional ZMQ stream |
 | Testing | Mock nodes and `BehaviorTreeTest` |
@@ -132,3 +134,4 @@ python3 examples/02_industrial_cell.py
 | Architecture and data flow | [Architecture](architecture.md) |
 | Release history | [Changelog](changelog.md) |
 | Licensing and dependency audit | [License documentation](license/README.md) |
+| Design proposals and their decisions | [SKIPPED status and preconditions](design/skipped-status.md) |

@@ -40,7 +40,7 @@ class ExplainEntry:
     timestamp:  float
     node_uid:   NodeID
     node_name:  str
-    event:      str   # "selected", "succeeded", "failed", "halted", "skipped"
+    event:      str   # e.g. "succeeded", "failed", "skipped" (precondition-decided results)
     reason:     str   # e.g., "child 'CheckBattery' returned FAILURE"
 
 
@@ -52,6 +52,7 @@ class NodeStats:
     tick_count:     int   = 0
     success_count:  int   = 0
     failure_count:  int   = 0
+    skipped_count:  int   = 0
     total_duration: float = 0.0   # seconds
     max_duration:   float = 0.0
     min_duration:   float = float("inf")
@@ -141,6 +142,8 @@ class Inspector:
                 stats.success_count += 1
             elif new_status == NodeStatus.FAILURE:
                 stats.failure_count += 1
+            elif new_status == NodeStatus.SKIPPED:
+                stats.skipped_count += 1
 
             if self._subscribers_dirty:
                 self._subscribers_cache = list(self._subscribers.values())

@@ -6,9 +6,9 @@
   a running motion is halted the moment the e-stop trips. A plain Sequence
   would check it once and then ignore it for the rest of the cycle.
 -->
-<BTEng format_version="1.0" main_tree_to_execute="production_cycle">
+<root BTEng_format="1.0" main_tree_to_execute="production_cycle">
 
-  <Tree ID="production_cycle">
+  <BehaviorTree ID="production_cycle">
     <ReactiveSequence name="production cycle">
 
       <!-- re-checked every tick -->
@@ -17,13 +17,13 @@
       <Sequence name="cycle">
 
         <!-- the gripper misses often; give it three goes -->
-        <Retry num_attempts="3" name="pick with retries">
+        <RetryUntilSuccessful num_attempts="3" name="pick with retries">
           <Action ID="MachineMove" name="PickPart"
                   label="closing gripper on part" icon="🦾" fail_rate="0.4"/>
-        </Retry>
+        </RetryUntilSuccessful>
 
         <!-- never let a traverse block the line forever -->
-        <Timeout duration="4.0" name="move must finish in 4s">
+        <Timeout duration="4000" name="move must finish in 4s">
           <Action ID="MachineMove" name="MoveToPallet"
                   label="traversing to pallet" icon="🚚"
                   min_s="0.4" max_s="0.9"/>
@@ -45,6 +45,6 @@
 
       </Sequence>
     </ReactiveSequence>
-  </Tree>
+  </BehaviorTree>
 
-</BTEng>
+</root>

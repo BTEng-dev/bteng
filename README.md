@@ -6,7 +6,7 @@
 
 [![Python](https://img.shields.io/badge/python-3.12%2B-blue)](https://www.python.org/)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
-[![Version](https://img.shields.io/badge/version-0.3.3-green)](pyproject.toml)
+[![Version](https://img.shields.io/badge/version-0.4.0-green)](pyproject.toml)
 
 **BTEng is a Behavior Tree engine for Python with no runtime dependencies.**
 
@@ -240,18 +240,18 @@ Load and execute trees defined in XML — useful for decoupling behavior from co
 
 ```xml
 <?xml version="1.0" encoding="UTF-8"?>
-<BTEng format_version="1.0" main_tree_to_execute="main">
-  <Tree ID="main">
+<root BTEng_format="1.0" main_tree_to_execute="main">
+  <BehaviorTree ID="main">
     <ReactiveFallback name="root">
       <ReactiveSequence name="navigate_if_safe">
         <Condition ID="PathClear"/>
-        <Timeout duration="10.0">
+        <Timeout duration="10000">
           <Action ID="NavigateTo" goal="{target_goal}"/>
         </Timeout>
       </ReactiveSequence>
       <Action ID="StopRobot"/>
     </ReactiveFallback>
-  </Tree>
+  </BehaviorTree>
 
   <TreeNodesModel>
     <Condition ID="PathClear"/>
@@ -260,7 +260,7 @@ Load and execute trees defined in XML — useful for decoupling behavior from co
     </Action>
     <Action ID="StopRobot"/>
   </TreeNodesModel>
-</BTEng>
+</root>
 ```
 
 **Port syntax:**

@@ -46,16 +46,14 @@ class ParallelNode(ControlNode):
             each tick from the live child count, so dynamic INSERT/REMOVE is
             safe.  A value larger than the child count is clamped down to it.
             Ignored when policy=REQUIRE_ONE_SUCCESS.
-            Also a declared input port, re-read every tick, so a *programmatic*
-            remap -- ``NodeConfig(input_ports={"success_threshold": "max_ok"})``
-            -- resolves against the blackboard.  Note this is NOT reachable from
-            XML: the parser takes control-node attributes as constructor
-            arguments, so ``<Parallel success_threshold="{max_ok}"/>`` is
-            rejected as "must be a literal number".
+            Also readable from the ``success_count`` input port (the
+            BehaviorTree.CPP name), re-read every tick: in XML
+            ``<Parallel success_count="{max_ok}"/>``, or programmatically
+            ``NodeConfig(input_ports={"success_count": "max_ok"})``.
         failure_threshold:
             How many children must fail for overall FAILURE. Default = 1.
-            Clamped into [1, child count].  (Not a declared port — see
-            provided_ports().)
+            Clamped into [1, child count].  Readable from the
+            ``failure_count`` input port the same way.
         policy:
             ParallelPolicy enum controlling result computation.  When provided
             it determines BOTH thresholds; see ParallelPolicy.
@@ -95,16 +93,16 @@ class ParallelNode(ControlNode):
         self._raw_success_threshold = success_threshold
 
     def _raw_threshold_from_port(self) -> int:
-        """Resolve the success_threshold input port, falling back to the ctor value.
+        """Resolve the success_count input port, falling back to the ctor value.
 
-        success_threshold is a declared input port, so it may be remapped to a
+        success_count is a declared input port, so it may be remapped to a
         blackboard key via NodeConfig(input_ports=...).  Reading it here is what
         makes that mapping take effect; previously the port was decorative and
         only the constructor argument counted.  XML reaches this path too:
         parser._control_kwargs leaves a {ref} out of the constructor kwargs so
         that _build_config can bind it as a port instead.
         """
-        raw = self.get_input("success_threshold", self._raw_success_threshold)
+        raw = self.get_input("success_count", self._raw_success_threshold)
         try:
             return int(raw)
         except (TypeError, ValueError):
@@ -140,7 +138,7 @@ class ParallelNode(ControlNode):
 
     def _failure_from_port(self) -> int:
         """failure_threshold from the blackboard, else the constructor value."""
-        raw = self.get_input("failure_threshold", self._failure_threshold)
+        raw = self.get_input("failure_count", self._failure_threshold)
         try:
             return int(raw)
         except (TypeError, ValueError):
@@ -280,11 +278,14 @@ class ParallelNode(ControlNode):
         # The declared defaults mirror the constructor's; get_input() resolves
         # against the fallback passed at the call site, so declaring them here
         # changes validation only, never the value a tick sees.
+        # Port names are BehaviorTree.CPP's (success_count / failure_count);
+        # the constructor keeps the Python names (success_threshold /
+        # failure_threshold).
         return [
-            InputPort("success_threshold",
+            InputPort("success_count",
                       "Min successes for overall SUCCESS (<=0 = all children)",
                       default=-1),
-            InputPort("failure_threshold",
+            InputPort("failure_count",
                       "Min failures for overall FAILURE (clamped to >=1)",
                       default=1),
         ]

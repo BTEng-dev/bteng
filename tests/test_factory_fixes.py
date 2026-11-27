@@ -258,10 +258,10 @@ class TestF6ExportNodeModelsXml:
 
         xml = factory.export_node_models_xml()
         document = (
-            "<BTEng>"
+            "<root>"
             f"{xml}"
-            '<Tree ID="t"><Sequence name="s"/></Tree>'
-            "</BTEng>"
+            '<BehaviorTree ID="t"><Sequence name="s"/></BehaviorTree>'
+            "</root>"
         )
 
         # Must not raise ParseError — this is exactly what a Groot2/BT.CPP

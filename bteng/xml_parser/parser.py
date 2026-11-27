@@ -1,33 +1,38 @@
 """XML tree parser for BTEng.
 
-Supported format::
+The format is BehaviorTree.CPP v4's, with a ``BTEng_format`` version on the
+root and a few BTEng extras (``RateController``, ``<Node type>``)::
 
-    <BTEng format_version="1.0">
-      <Tree ID="main_tree">
+    <root BTEng_format="1.0" main_tree_to_execute="main_tree">
+      <BehaviorTree ID="main_tree">
         <Sequence name="root">
           <Condition ID="IsReady"/>
           <Action ID="Move" target="{goal}"/>
-          <Node type="CustomNode" param="value"/>
-          <SubTree ID="pick" target="{goal}"/>
+          <Timeout duration="2500">              <!-- milliseconds -->
+            <Action ID="Settle"/>
+          </Timeout>
+          <SubTree ID="pick" target="{goal}" _autoremap="true"/>
         </Sequence>
-      </Tree>
+      </BehaviorTree>
 
-      <Tree ID="pick">
+      <BehaviorTree ID="pick">
         <Sequence name="pick_seq">
           <Action ID="Grasp" target="{target}"/>
         </Sequence>
-      </Tree>
+      </BehaviorTree>
 
       <!-- Optional: explicit port declarations -->
       <TreeNodesModel>
         <Action ID="Move">
           <input_port name="target"/>
         </Action>
-        <Action ID="Grasp">
-          <input_port name="target"/>
-        </Action>
       </TreeNodesModel>
-    </BTEng>
+    </root>
+
+The pre-1.0 dialect (``<BTEng>`` root, ``<Tree>``, ``<Retry>``,
+``Timeout duration`` in seconds) is rejected with an error that says what to
+change, rather than guessed at: the same ``duration="2.5"`` means seconds in
+the old dialect and milliseconds in this one.
 
 Port remapping:
   - ``attr="{key}"``  → blackboard lookup / write of *key*
@@ -71,14 +76,44 @@ from bteng.factory.factory import NodeFactory
 
 _LOG = logging.getLogger(__name__)
 
-# Built-in tag → factory key mapping
-_CONTROL_TAGS = {
-    "Sequence", "Fallback", "Selector",
-    "Parallel", "ReactiveSequence", "ReactiveFallback",
+# Document structure.
+_ROOT_TAG = "root"
+_TREE_TAG = "BehaviorTree"
+_LEGACY_ROOT_TAG = "BTEng"
+_LEGACY_TREE_TAG = "Tree"
+#: ``BTEng_format`` values this parser reads.  Absent means a plain
+#: BehaviorTree.CPP document, which is read the same way.
+SUPPORTED_BTENG_FORMATS = ("1.0",)
+
+_LEGACY_FORMAT_HELP = (
+    "convert it to the current format: <BTEng ...> -> <root BTEng_format=\"1.0\" ...>, "
+    "<Tree> -> <BehaviorTree>, <Retry> -> <RetryUntilSuccessful>, "
+    "Parallel success_threshold/failure_threshold -> success_count/failure_count, "
+    "and Timeout duration is now in MILLISECONDS (2.5 s -> duration=\"2500\")"
+)
+
+# Built-in tags.  Each maps to the attributes it accepts (besides ``name``,
+# ``ID`` and the ``_`` preconditions).  Anything else is an error: an unknown
+# attribute on a built-in used to become a param nobody read, which is how
+# <Parallel success_count="1"> silently ran as "all children must succeed".
+_CONTROL_TAGS: Dict[str, Tuple[str, ...]] = {
+    "Sequence": (), "Fallback": (), "Selector": (),
+    "ReactiveSequence": (), "ReactiveFallback": (),
+    "Parallel": ("success_count", "failure_count"),
 }
-_DECORATOR_TAGS = {
-    "Inverter", "Retry", "Timeout", "RateController",
-    "ForceSuccess", "ForceFailure",
+_DECORATOR_TAGS: Dict[str, Tuple[str, ...]] = {
+    "Inverter": (), "ForceSuccess": (), "ForceFailure": (),
+    "RetryUntilSuccessful": ("num_attempts",),
+    "Timeout": ("duration", "msec"),
+    "RateController": ("hz",),
+}
+# XML tag → NodeFactory key, where the Python class name differs.
+_FACTORY_KEYS = {"RetryUntilSuccessful": "Retry"}
+# Old attribute names, so the error can name the replacement.
+_RENAMED_ATTRS = {
+    "success_threshold": "success_count",
+    "failure_threshold": "failure_count",
+    "max_attempts": "num_attempts",
 }
 _SUBTREE_TAG = "SubTree"
 _GENERIC_TAG = "Node"
@@ -90,6 +125,7 @@ _META_ATTRS = {"name", "ID", "type"}
 # become ports or params.
 _PRECOND_ATTRS = {c.value: c for c in PreCond}
 _POSTCOND_ATTRS = {"_onSuccess", "_onFailure", "_onHalted", "_post"}
+_AUTOREMAP_ATTR = "_autoremap"
 
 
 def _is_reserved(attr: str) -> bool:
@@ -128,7 +164,7 @@ def _is_bb_ref(raw: str) -> bool:
 def _reject_bb_ref(tag: str, attr: str, raw: str) -> None:
     """Structural constructor arguments cannot be blackboard references.
 
-    ``success_threshold``, ``max_attempts``, ``msec``, ``duration`` and ``hz``
+    ``success_count``, ``num_attempts``, ``duration``/``msec`` and ``hz``
     are passed to the node constructor while the tree is being *built*, so there
     is nothing to resolve ``{key}`` against yet.  Say so instead of feeding
     "{key}" to int()/float().
@@ -210,7 +246,7 @@ class XMLTreeParser:
     ) -> "Any":
         """Parse all trees from a file and return a populated TreeRegistry.
 
-        Each ``<Tree ID="...">`` becomes a standalone Tree in the registry, with
+        Each ``<BehaviorTree ID="...">`` becomes a standalone Tree in the registry, with
         its own child scope of the supplied blackboard (or of a fresh one if
         omitted) named after the tree ID — so trees see the supplied
         blackboard's keys but their own writes stay in their own scope.
@@ -254,21 +290,45 @@ class XMLTreeParser:
         self._building_stack.clear()
         self.registry_errors = []
 
+    @staticmethod
+    def _check_document(root_el: ET.Element) -> None:
+        """Reject anything but a ``<root>`` document this parser can read."""
+        tag = root_el.tag
+        if tag == _LEGACY_ROOT_TAG:
+            raise ValueError(f"<{tag}> is the old BTEng XML format; {_LEGACY_FORMAT_HELP}")
+        if tag != _ROOT_TAG:
+            raise ValueError(f"the root element must be <{_ROOT_TAG}>, found <{tag}>")
+        fmt = root_el.get("BTEng_format")
+        if fmt is not None and fmt not in SUPPORTED_BTENG_FORMATS:
+            raise ValueError(
+                f"<root BTEng_format={fmt!r}>: unsupported version "
+                f"(this parser reads {', '.join(SUPPORTED_BTENG_FORMATS)})"
+            )
+        if root_el.get("format_version") is not None:
+            raise ValueError(
+                f"<root format_version=...> is the old BTEng XML format; {_LEGACY_FORMAT_HELP}"
+            )
+        if root_el.find(_LEGACY_TREE_TAG) is not None:
+            raise ValueError(
+                f"<{_LEGACY_TREE_TAG}> is the old BTEng XML format; {_LEGACY_FORMAT_HELP}"
+            )
+
     def _load_document(self, root_el: ET.Element) -> None:
-        """Reset per-document state, then index <TreeNodesModel> and <Tree>."""
+        """Reset per-document state, then index <TreeNodesModel> and <BehaviorTree>."""
         self._reset_document_state()
+        self._check_document(root_el)
 
         model_el = root_el.find("TreeNodesModel")
         if model_el is not None:
             self._load_port_model(model_el)
 
-        for tree_el in root_el.findall("Tree"):
+        for tree_el in root_el.findall(_TREE_TAG):
             tid = tree_el.get("ID")
             if not tid:
                 continue
             if tid in self._tree_roots:
                 raise ValueError(
-                    f"Duplicate <Tree ID='{tid}'> in document: a tree ID must be "
+                    f"Duplicate <{_TREE_TAG} ID='{tid}'> in document: a tree ID must be "
                     f"unique. Rename one of the two definitions."
                 )
             self._tree_roots[tid] = tree_el
@@ -328,7 +388,7 @@ class XMLTreeParser:
             elif self._tree_roots:
                 target_id = next(iter(self._tree_roots))
             else:
-                raise ValueError("No <Tree> found in XML")
+                raise ValueError(f"No <{_TREE_TAG}> found in XML")
 
         if target_id not in self._tree_roots:
             raise KeyError(f"Tree ID '{target_id}' not found in XML")
@@ -376,6 +436,8 @@ class XMLTreeParser:
         for attr, val in el.attrib.items():
             if not attr.startswith("_"):
                 continue
+            if attr == _AUTOREMAP_ATTR and el.tag == _SUBTREE_TAG:
+                continue  # read by _build_subtree
             cond = _PRECOND_ATTRS.get(attr)
             if cond is None:
                 if attr in _POSTCOND_ATTRS:
@@ -397,6 +459,13 @@ class XMLTreeParser:
         node_name = el.get("name", tag)
         node_id = el.get("ID", tag)
 
+        # The factory registers the Retry class under "Retry", so without this
+        # the leaf lookup below would quietly accept the old tag.
+        if tag == "Retry":
+            raise ValueError(
+                "<Retry> is the old BTEng name; use <RetryUntilSuccessful num_attempts=...>"
+            )
+
         # ------ SubTree ------------------------------------------------
         if tag == _SUBTREE_TAG:
             return self._build_subtree(el, bb)
@@ -410,6 +479,7 @@ class XMLTreeParser:
 
         # ------ Control nodes -----------------------------------------
         if tag in _CONTROL_TAGS:
+            self._check_builtin_attrs(el, _CONTROL_TAGS[tag])
             children = [self._build_node(c, bb) for c in el if not self._is_whitespace(c)]
             config = self._make_config(node_id, el, bb, output_ports={})
             kwargs = self._control_kwargs(tag, el)
@@ -417,13 +487,16 @@ class XMLTreeParser:
 
         # ------ Decorator nodes ----------------------------------------
         if tag in _DECORATOR_TAGS:
+            self._check_builtin_attrs(el, _DECORATOR_TAGS[tag])
             child_els = [c for c in el if not self._is_whitespace(c)]
             if len(child_els) != 1:
                 raise ValueError(f"Decorator '{tag}' must have exactly one child")
             child = self._build_node(child_els[0], bb)
             config = self._make_config(node_id, el, bb)
             kwargs = self._decorator_kwargs(tag, el)
-            return self._factory.create_decorator(tag, node_name, child, config, **kwargs)
+            return self._factory.create_decorator(
+                _FACTORY_KEYS.get(tag, tag), node_name, child, config, **kwargs
+            )
 
         # ------ Leaf nodes (Action, Condition, or custom registered) ---
         if self._factory.is_registered(node_id):
@@ -438,6 +511,18 @@ class XMLTreeParser:
             "Register the node type via NodeFactory or use <Node type='...'/>."
         )
 
+    @staticmethod
+    def _check_builtin_attrs(el: ET.Element, allowed: Tuple[str, ...]) -> None:
+        """Fail the load on an attribute a built-in node does not have."""
+        for attr in el.attrib:
+            if _is_reserved(attr) or attr in allowed:
+                continue
+            new = _RENAMED_ATTRS.get(attr)
+            if new is not None and new in allowed:
+                raise ValueError(f"<{el.tag} {attr}=...>: renamed to {new!r}")
+            accepts = ", ".join(allowed) if allowed else "no attributes besides name"
+            raise ValueError(f"<{el.tag} {attr}=...>: unknown attribute ({el.tag} accepts {accepts})")
+
     def _build_subtree(self, el: ET.Element, parent_bb: Blackboard) -> TreeNode:
         subtree_id = el.get("ID")
         if not subtree_id:
@@ -447,6 +532,19 @@ class XMLTreeParser:
         if subtree_id in self._building_stack:
             cycle = " → ".join(self._building_stack) + f" → {subtree_id}"
             raise ValueError(f"Cyclic subtree reference detected: {cycle}")
+
+        # _autoremap="true" is BehaviorTree.CPP's way of saying "unmapped keys
+        # reach the parent".  That is what a BTEng child scope always does, so
+        # "true" (or leaving it out) changes nothing here.  "false" asks for an
+        # isolated subtree, which BTEng scoping does not provide: refuse it
+        # rather than quietly falling through anyway.
+        autoremap = el.get(_AUTOREMAP_ATTR)
+        if autoremap is not None and autoremap.strip().lower() != "true":
+            raise ValueError(
+                f"<SubTree ID={subtree_id!r} _autoremap={autoremap!r}>: isolated "
+                f"subtrees are not supported; unmapped keys always fall through to "
+                f"the parent blackboard (use \"true\" or leave it out)"
+            )
 
         # Build port remapping: attr="{key}" → remap local attr → parent key
         remapping: Dict[str, str] = {}
@@ -566,7 +664,7 @@ class XMLTreeParser:
             if is_ref:
                 # Control and decorator nodes declare ports too (Retry's
                 # num_attempts, Timeout's duration, RateController's hz,
-                # Parallel's success_threshold), and they read them every tick.
+                # Parallel's success_count), and they read them every tick.
                 # Binding the ref here is what lets a retry count or a timeout
                 # come from the blackboard instead of being frozen at build time.
                 input_ports[attr] = key
@@ -583,40 +681,40 @@ class XMLTreeParser:
     def _control_kwargs(tag: str, el: ET.Element) -> Dict[str, Any]:
         kwargs: Dict[str, Any] = {}
         if tag == "Parallel":
-            st = el.get("success_threshold")
-            ft = el.get("failure_threshold")
+            # XML uses BehaviorTree.CPP's names; the Python constructor keeps
+            # its own (success_threshold / failure_threshold).
+            st = el.get("success_count")
+            ft = el.get("failure_count")
             if st is not None and not _is_bb_ref(st):
-                kwargs["success_threshold"] = _int_attr(tag, "success_threshold", st)
+                kwargs["success_threshold"] = _int_attr(tag, "success_count", st)
             if ft is not None and not _is_bb_ref(ft):
-                kwargs["failure_threshold"] = _int_attr(tag, "failure_threshold", ft)
+                kwargs["failure_threshold"] = _int_attr(tag, "failure_count", ft)
         return kwargs
 
     @staticmethod
     def _decorator_kwargs(tag: str, el: ET.Element) -> Dict[str, Any]:
         kwargs: Dict[str, Any] = {}
-        if tag == "Retry":
-            for attr in ("max_attempts", "num_attempts"):
-                raw = el.get(attr)
-                if raw is not None:
-                    if _is_bb_ref(raw):
-                        break  # bound as a port instead; read each tick
-                    kwargs["max_attempts"] = _int_attr(tag, attr, raw)
-                    break
+        if tag == "RetryUntilSuccessful":
+            raw = el.get("num_attempts")
+            if raw is not None and not _is_bb_ref(raw):
+                kwargs["max_attempts"] = _int_attr(tag, "num_attempts", raw)
         elif tag == "Timeout":
-            msec = el.get("msec")
-            duration = el.get("duration")
-            if msec is not None and _is_bb_ref(msec):
-                # Timeout declares a `duration` port, not `msec`: binding msec
-                # would look right and do nothing. Point at the form that works.
+            # Both spellings are milliseconds: ``duration`` is BTEng's,
+            # ``msec`` is BehaviorTree.CPP's.  The Python constructor takes
+            # seconds, so convert here; the node reads the port in ms too.
+            given = [a for a in ("duration", "msec") if el.get(a) is not None]
+            if len(given) == 2:
                 raise ValueError(
-                    f"<{tag} msec={msec!r}>: msec must be a literal number — it is "
-                    f"converted to seconds while the tree is built. Use "
-                    f'duration="{msec}" (seconds) to read it from the blackboard.'
+                    f"<{tag}>: give either duration or msec (both are milliseconds), not both"
                 )
-            if msec is not None and not _is_bb_ref(msec):
-                kwargs["duration"] = _float_attr(tag, "msec", msec) / 1000.0
-            elif duration is not None and not _is_bb_ref(duration):
-                kwargs["duration"] = _float_attr(tag, "duration", duration)
+            if given:
+                attr = given[0]
+                raw = el.get(attr)
+                if not _is_bb_ref(raw):
+                    ms = _float_attr(tag, attr, raw)
+                    if ms < 0:
+                        raise ValueError(f"<{tag} {attr}={raw!r}>: must not be negative")
+                    kwargs["duration"] = ms / 1000.0
         elif tag == "RateController":
             raw = el.get("hz")
             if raw is not None and not _is_bb_ref(raw):

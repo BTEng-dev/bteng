@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.4.0 (unreleased)
+
+### XML format 1.0: BehaviorTree.CPP names — **breaking**
+
+BTEng XML now uses BehaviorTree.CPP v4's element and attribute names, with a BTEng
+version on the root. A BehaviorTree.CPP / Groot2 file loads unchanged as long as it only
+uses node types BTEng has. Full table: [Converting old files](reference/xml.md#converting-old-files).
+
+- Root `<BTEng format_version="1.0">` → `<root BTEng_format="1.0">`; trees
+  `<Tree>` → `<BehaviorTree>`.
+- `<Retry>` → `<RetryUntilSuccessful>` (`num_attempts` only; `max_attempts` is gone from XML).
+- **`Timeout` is in milliseconds.** `duration="2500"` is 2.5 s; `msec` (BehaviorTree.CPP's
+  name) is a synonym. A `duration="{key}"` blackboard value is milliseconds too. Giving
+  both, or a negative value, fails the load. The Python constructor `Timeout(duration=)`
+  stays in seconds.
+- `Parallel` attributes and ports: `success_threshold`/`failure_threshold` →
+  `success_count`/`failure_count`. The `ParallelNode` constructor keeps its Python names.
+- `<SubTree _autoremap="true">` is accepted (it is what BTEng scoping always does);
+  `_autoremap="false"` is refused, since BTEng has no isolated subtrees.
+- **Old files are refused, not guessed at.** A `<BTEng>` root, `<Tree>`,
+  `format_version`, or `<Retry>` fails the load with an error listing what to change —
+  the old `duration="2.5"` meant seconds and would otherwise silently become 2.5 ms.
+
+### Fixes
+
+- **Unknown attributes on built-in nodes are errors.** They used to become params nobody
+  read: `<Parallel success_count="1">` loaded and silently ran with the default "all
+  children must succeed". Every built-in control node and decorator now accepts only its
+  own attributes, `name` and the preconditions; a renamed attribute's error names the new one.
+- `<Timeout msec="{key}">` binds as a port instead of being rejected.
+
 ## 0.3.3 (2026-11-03)
 
 ### `SKIPPED` status and preconditions

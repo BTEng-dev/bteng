@@ -5,9 +5,9 @@
   A Fallback succeeds as soon as one child succeeds, so each pair reads as
   "is the need already met?  if not, do something about it".
 -->
-<BTEng format_version="1.0" main_tree_to_execute="stay_comfortable">
+<root BTEng_format="1.0" main_tree_to_execute="stay_comfortable">
 
-  <Tree ID="stay_comfortable">
+  <BehaviorTree ID="stay_comfortable">
     <Sequence name="stay comfortable">
 
       <Fallback name="not hungry">
@@ -23,6 +23,6 @@
       </Fallback>
 
     </Sequence>
-  </Tree>
+  </BehaviorTree>
 
-</BTEng>
+</root>

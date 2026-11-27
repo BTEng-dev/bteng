@@ -1,36 +1,52 @@
 # BTEng XML Specification
 
+BTEng XML is the **BehaviorTree.CPP v4 format** with a BTEng version number on the root
+and a few BTEng extras. A file written for BehaviorTree.CPP or Groot2 loads unchanged, as
+long as it only uses node types BTEng has.
+
+> [!IMPORTANT]
+> **`Timeout` is in milliseconds.** `<Timeout duration="2500">` is 2.5 seconds. Before
+> format 1.0 the same attribute was in seconds; see [Converting old files](#converting-old-files).
+
 ## Root Element
 
 ```xml
-<BTEng format_version="1.0" main_tree_to_execute="main_tree">
+<root BTEng_format="1.0" main_tree_to_execute="main_tree">
   ...
-</BTEng>
+</root>
 ```
 
 | Attribute | Required | Description |
 |-----------|----------|-------------|
-| `format_version` | no | Schema version (currently `1.0`) |
-| `main_tree_to_execute` | no | ID of tree to run (default: first `<Tree>`) |
+| `BTEng_format` | no | BTEng format version. Only `1.0` exists; any other value is an error |
+| `BTCPP_format` | no | BehaviorTree.CPP's version attribute; accepted and ignored |
+| `main_tree_to_execute` | no | ID of tree to run (default: first `<BehaviorTree>`) |
+
+The root element must be `<root>`.
 
 ---
 
 ## Tree Definition
 
 ```xml
-<Tree ID="my_tree">
+<BehaviorTree ID="my_tree">
   <!-- exactly one root node -->
   <Sequence name="root">
     ...
   </Sequence>
-</Tree>
+</BehaviorTree>
 ```
 
-Each `<Tree>` has exactly one root child. Multiple `<Tree>` elements allowed (subtrees).
+Each `<BehaviorTree>` has exactly one root child. Multiple `<BehaviorTree>` elements are
+allowed (subtrees).
 
 ---
 
 ## Built-in Node Tags
+
+Built-in control nodes and decorators accept only the attributes listed here, plus `name`
+and the [preconditions](#preconditions). Any other attribute is an error when the file
+loads — a misspelt `success_cuont` fails loudly instead of being ignored.
 
 ### Control Nodes
 
@@ -43,7 +59,7 @@ Each `<Tree>` has exactly one root child. Multiple `<Tree>` elements allowed (su
   ...
 </Fallback>
 
-<Parallel success_threshold="2" failure_threshold="1">
+<Parallel success_count="2" failure_count="1">
   ...
 </Parallel>
 
@@ -57,16 +73,14 @@ Each `<Tree>` has exactly one root child. Multiple `<Tree>` elements allowed (su
 ```
 
 `Parallel` attributes:
-- `success_threshold`: integer, any value `<= 0` means all children (default `-1`)
-- `failure_threshold`: integer, default `1`
+- `success_count`: integer, any value `<= 0` means all children (default `-1`)
+- `failure_count`: integer, default `1`
 
-Both are read as **input ports** on every tick, so either may be a literal or a
-`{blackboard_ref}`. Only `success_threshold` appears in `provided_ports()` — it
-needs a declared default so a bare `<Parallel>` validates — while
-`failure_threshold` is read through the same mechanism without being declared:
+Both are **input ports** read on every tick, so either may be a literal or a
+`{blackboard_ref}`:
 
 ```xml
-<Parallel success_threshold="{quorum}" failure_threshold="1">
+<Parallel success_count="{quorum}" failure_count="1">
   ...
 </Parallel>
 ```
@@ -78,15 +92,15 @@ needs a declared default so a bare `<Parallel>` validates — while
   <Action ID="..."/>
 </Inverter>
 
-<Retry num_attempts="5">   <!-- max_attempts is accepted too -->
+<RetryUntilSuccessful num_attempts="5">
   <Action ID="..."/>
-</Retry>
+</RetryUntilSuccessful>
 
-<Timeout duration="2.5">   <!-- seconds -->
+<Timeout duration="2500">   <!-- milliseconds; msec="2500" is the same -->
   <Action ID="..."/>
 </Timeout>
 
-<RateController hz="10.0">
+<RateController hz="10.0">   <!-- BTEng extra, not in BehaviorTree.CPP -->
   <Action ID="..."/>
 </RateController>
 
@@ -103,28 +117,32 @@ Decorator parameters are **input ports**, re-read on every tick, so a tree can
 drive them from the blackboard:
 
 ```xml
-<Retry num_attempts="{max_tries}">
+<RetryUntilSuccessful num_attempts="{max_tries}">
   <Action ID="Navigate"/>
-</Retry>
+</RetryUntilSuccessful>
 
-<Timeout duration="{deadline}">
+<Timeout duration="{deadline_ms}">   <!-- the blackboard value is milliseconds too -->
   <Action ID="Navigate"/>
 </Timeout>
 ```
 
-| Decorator | Port | Also accepts | Default |
-|---|---|---|---|
-| `Retry` | `num_attempts` | `max_attempts` | constructor argument |
-| `Timeout` | `duration` (seconds) | — | constructor argument |
-| `RateController` | `hz` | — | constructor argument |
+| Decorator | Port | Also accepts | Unit | Default |
+|---|---|---|---|---|
+| `RetryUntilSuccessful` | `num_attempts` | — | count | constructor argument |
+| `Timeout` | `duration` | `msec` (BehaviorTree.CPP's name) | **milliseconds** | constructor argument |
+| `RateController` | `hz` | — | ticks per second | constructor argument |
 
 Resolution order is blackboard mapping, then a literal XML attribute, then the
-constructor argument, so nothing that worked before changes. A value that is
-non-numeric or non-positive keeps the previous behaviour and reports it in
-`feedback_message` rather than raising mid-tick.
+constructor argument. A blackboard value that is non-numeric keeps the constructor value
+and reports it in `feedback_message` rather than raising mid-tick.
 
-`<Timeout msec="{k}">` is rejected outright: `msec` is not a port, and binding it
-silently would have produced a timeout of milliseconds-read-as-seconds.
+`Timeout` with both `duration` and `msec`, or with a negative value, fails when the file
+loads.
+
+> [!NOTE]
+> The **Python** constructor `Timeout(duration=...)` and `TreeBuilder` keep their own
+> units (seconds and `msec` respectively). Only XML and the `duration`/`msec` ports are
+> in milliseconds.
 
 ---
 
@@ -137,7 +155,8 @@ silently would have produced a timeout of milliseconds-read-as-seconds.
 ```
 
 The tags `Action` / `Condition` are semantic — both look up by `ID` in the
-`NodeFactory`. Unrecognised tags are also looked up by name directly in the factory.
+`NodeFactory`. Unrecognised tags are also looked up by name directly in the factory, so
+`<MyAction param1="value"/>` works too (BehaviorTree.CPP v4 style).
 
 ---
 
@@ -185,14 +204,23 @@ class MoveJ(StatefulActionNode):
 ## SubTree
 
 ```xml
-<SubTree ID="pick" target="{current_goal}" drop_zone="{bin}"/>
+<SubTree ID="pick" target="{current_goal}" drop_zone="{bin}" _autoremap="true"/>
 ```
 
-- References a `<Tree ID="pick">` defined in the same file
+- References a `<BehaviorTree ID="pick">` defined in the same file
 - `target="{current_goal}"` creates a child Blackboard where local key `target`
   maps to parent key `current_goal`
 - Static values (`key="fixed"`) are set directly in the child Blackboard
 - Keys not listed in the remapping fall through to the parent Blackboard
+
+`_autoremap="true"` is BehaviorTree.CPP's switch for that last rule. BTEng subtrees
+always fall through, so `"true"` or leaving it out behave the same here.
+`_autoremap="false"` is an error, because BTEng does not provide isolated subtrees.
+
+> [!WARNING]
+> In BehaviorTree.CPP (and BTEng Rust) a subtree **without** `_autoremap="true"` is
+> isolated: unmapped keys do *not* reach the parent. Write `_autoremap="true"` whenever a
+> subtree relies on parent keys, and the file means the same thing in every engine.
 
 ---
 
@@ -258,7 +286,7 @@ subtree's own scope.
 <Node type="MyCustomNode" param="value" input="{bb_key}"/>
 ```
 
-Use when you want to avoid tag-name collisions or prefer explicit typing. `type` must
+A BTEng extra (not in BehaviorTree.CPP). Use when you want to avoid tag-name collisions or prefer explicit typing. `type` must
 be registered in NodeFactory. No parser changes needed for new types.
 
 ---
@@ -287,26 +315,26 @@ defaults come from `InputPort(default=...)` declared in `provided_ports()`.
 
 ```xml
 <?xml version="1.0" encoding="UTF-8"?>
-<BTEng format_version="1.0" main_tree_to_execute="main">
+<root BTEng_format="1.0" main_tree_to_execute="main">
 
-  <Tree ID="main">
+  <BehaviorTree ID="main">
     <ReactiveFallback name="root">
       <ReactiveSequence name="navigate">
         <Condition ID="IsPathClear"/>
-        <Timeout duration="10.0">
+        <Timeout duration="10000">   <!-- 10 s -->
           <Action ID="Navigate" target="{goal}"/>
         </Timeout>
       </ReactiveSequence>
-      <SubTree ID="recovery" goal="{goal}"/>
+      <SubTree ID="recovery" goal="{goal}" _autoremap="true"/>
     </ReactiveFallback>
-  </Tree>
+  </BehaviorTree>
 
-  <Tree ID="recovery">
+  <BehaviorTree ID="recovery">
     <Sequence name="recover_seq">
       <Action ID="BackUp"/>
       <Action ID="Replan" target="{goal}"/>
     </Sequence>
-  </Tree>
+  </BehaviorTree>
 
   <TreeNodesModel>
     <Condition ID="IsPathClear"/>
@@ -319,8 +347,29 @@ defaults come from `InputPort(default=...)` declared in `provided_ports()`.
     </Action>
   </TreeNodesModel>
 
-</BTEng>
+</root>
 ```
+
+---
+
+## Converting old files
+
+Files written before format 1.0 (`<BTEng>` root) are **rejected** with an error that lists
+these changes. They are never loaded with a guessed meaning, because the old
+`duration="2.5"` meant seconds and would now mean 2.5 ms.
+
+| Old (before 1.0) | Format 1.0 |
+|---|---|
+| `<BTEng format_version="1.0">` … `</BTEng>` | `<root BTEng_format="1.0">` … `</root>` |
+| `<Tree ID="x">` | `<BehaviorTree ID="x">` |
+| `<Retry num_attempts="3">` / `max_attempts` | `<RetryUntilSuccessful num_attempts="3">` |
+| `<Timeout duration="2.5">` (seconds) | `<Timeout duration="2500">` (**milliseconds**) |
+| `<Timeout msec="500">` | `<Timeout duration="500">` (`msec` still works) |
+| `<Parallel success_threshold failure_threshold>` | `<Parallel success_count failure_count>` |
+| `<SubTree ID="x" .../>` | `<SubTree ID="x" ... _autoremap="true"/>` (recommended, same meaning) |
+
+A `Timeout duration="{key}"` reads the blackboard: whatever writes `key` must now write
+milliseconds.
 
 ---
 

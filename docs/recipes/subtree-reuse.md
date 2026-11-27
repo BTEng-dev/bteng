@@ -14,22 +14,22 @@ internal key names can map to different parent keys on each invocation.
 ## Example
 
 ```xml
-<BTEng main_tree_to_execute="main">
-  <Tree ID="main">
+<root BTEng_format="1.0" main_tree_to_execute="main">
+  <BehaviorTree ID="main">
     <Sequence name="root">
       <!-- Both use the same "approach" subtree, but with different targets -->
       <SubTree ID="approach" target="{pickup_goal}"/>
       <SubTree ID="approach" target="{dropoff_goal}"/>
     </Sequence>
-  </Tree>
+  </BehaviorTree>
 
-  <Tree ID="approach">
+  <BehaviorTree ID="approach">
     <Sequence name="approach_root">
       <Condition ID="TargetValid" target="{target}"/>
       <Action    ID="Navigate"    target="{target}"/>
     </Sequence>
-  </Tree>
-</BTEng>
+  </BehaviorTree>
+</root>
 ```
 
 ## How scoping works

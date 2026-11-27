@@ -123,7 +123,7 @@ python3 examples/02_industrial_cell.py
 | Example | Shows |
 |---------|-------|
 | [`01_creature_comfort.py`](../examples/01_creature_comfort.py) 🐹<br/>[`creature_comfort.xml`](../examples/trees/creature_comfort.xml) | The smallest useful tree: Sequence + Fallback, "act only if the need is unmet", and a `StatefulActionNode` that spans several ticks |
-| [`02_industrial_cell.py`](../examples/02_industrial_cell.py) 🏭<br/>[`industrial_cell.xml`](../examples/trees/industrial_cell.xml) | A pick-and-place cell: `ReactiveSequence` guard that halts a running motion, `Retry` for a flaky gripper, `Timeout` on a traverse, and a recovery `Fallback` |
+| [`02_industrial_cell.py`](../examples/02_industrial_cell.py) 🏭<br/>[`industrial_cell.xml`](../examples/trees/industrial_cell.xml) | A pick-and-place cell: `ReactiveSequence` guard that halts a running motion, `RetryUntilSuccessful` for a flaky gripper, `Timeout` on a traverse, and a recovery `Fallback` |
 
 ---
 

@@ -20,7 +20,7 @@ all attempts fail, `Retry` itself returns `FAILURE` and the `Fallback` moves to 
 recovery branch.
 
 The budget is also an input port, so a tree can take it from the blackboard rather
-than freeze it at build time — `<Retry num_attempts="{max_tries}">`, with
+than freeze it at build time — `<RetryUntilSuccessful num_attempts="{max_tries}">`, with
 `max_attempts` accepted as an alias. See [XML reference](../reference/xml.md).
 
 ---

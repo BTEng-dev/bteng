@@ -1,6 +1,6 @@
 """Control and decorator parameters are ports, re-read every tick.
 
-Before this, `<Retry num_attempts="{max_tries}"/>` was rejected outright: the
+Before this, `<RetryUntilSuccessful num_attempts="{max_tries}"/>` was rejected outright: the
 parser turned those attributes into constructor arguments while the tree was
 being built, when no blackboard existed yet. So a retry budget, a timeout or a
 rate was frozen at build time, while BehaviorTree.CPP has allowed exactly that
@@ -97,7 +97,7 @@ def test_retry_survives_a_non_numeric_blackboard_value():
 
 def test_timeout_duration_comes_from_the_blackboard():
     bb = Blackboard(scope_name="timeout_bb")
-    bb.set("budget", 5.0)
+    bb.set("budget", 5000)  # milliseconds: the port unit
     clock = _FakeClock()
     running = MockActionNode("slow")
     running.set_status(NodeStatus.RUNNING)
@@ -159,7 +159,7 @@ def test_parallel_thresholds_come_from_the_blackboard():
     bad.set_status(NodeStatus.FAILURE)
     node = ParallelNode(
         "par", children=[good, bad],
-        config=NodeConfig(blackboard=bb, input_ports={"success_threshold": "wanted"}),
+        config=NodeConfig(blackboard=bb, input_ports={"success_count": "wanted"}),
         failure_threshold=2,
     )
     assert node.execute_tick() == NodeStatus.SUCCESS
@@ -173,7 +173,7 @@ def test_parallel_failure_threshold_is_a_port_too():
     b.set_status(NodeStatus.FAILURE)
     node = ParallelNode(
         "par", children=[a, b],
-        config=NodeConfig(blackboard=bb, input_ports={"failure_threshold": "tolerated"}),
+        config=NodeConfig(blackboard=bb, input_ports={"failure_count": "tolerated"}),
     )
     assert node.execute_tick() == NodeStatus.FAILURE
 
@@ -181,13 +181,13 @@ def test_parallel_failure_threshold_is_a_port_too():
 # ── End to end through XML ──────────────────────────────────────────────────────
 
 _XML = """
-<BTEng>
-  <Tree ID="main">
-    <Retry name="r" num_attempts="{tries}">
+<root BTEng_format="1.0">
+  <BehaviorTree ID="main">
+    <RetryUntilSuccessful name="r" num_attempts="{tries}">
       <MockAction name="child"/>
-    </Retry>
-  </Tree>
-</BTEng>
+    </RetryUntilSuccessful>
+  </BehaviorTree>
+</root>
 """
 
 
@@ -205,14 +205,14 @@ def test_xml_ref_reaches_the_node_and_validates():
 
 
 _PARALLEL_XML = """
-<BTEng>
-  <Tree ID="main">
-    <Parallel name="par" success_threshold="{wanted}" failure_threshold="{tolerated}">
+<root BTEng_format="1.0">
+  <BehaviorTree ID="main">
+    <Parallel name="par" success_count="{wanted}" failure_count="{tolerated}">
       <MockAction name="a"/>
       <MockAction name="b"/>
     </Parallel>
-  </Tree>
-</BTEng>
+  </BehaviorTree>
+</root>
 """
 
 
@@ -234,7 +234,7 @@ def test_xml_parallel_thresholds_bind_and_validate():
     Tree(TreeMetadata(id="t"), root).validate()
 
     assert root.config.input_ports == {
-        "success_threshold": "wanted",
-        "failure_threshold": "tolerated",
+        "success_count": "wanted",
+        "failure_count": "tolerated",
     }
     assert root._effective_thresholds() == (2, 1)

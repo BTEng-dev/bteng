@@ -1,6 +1,6 @@
 # BTEng — Third-Party License Audit
 
-**Project:** BTEng 0.3.3 · **Own license:** MIT (`LICENSE`, © 2026 BTEng)
+**Project:** BTEng 0.4.0 · **Own license:** MIT (`LICENSE`, © 2026 BTEng)
 
 > [!NOTE]
 > **Scan date: 2026-08-23.** This is a point-in-time snapshot. Every version, license, and
@@ -47,6 +47,7 @@ changed mid-project and that affects anyone who installed an early release.
 | 0.3.1 | 2026-07-28 | MIT | `MIT` | Yes |
 | 0.3.2 | 2026-08-24 | MIT | `MIT` | Yes |
 | 0.3.3 | 2026-11-03 | MIT | `MIT` | Not yet |
+| 0.4.0 | unreleased | MIT | `MIT` | No |
 
 > [!WARNING]
 > **0.2.8 is internally contradictory and should not be relied on.**

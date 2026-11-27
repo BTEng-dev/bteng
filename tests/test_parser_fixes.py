@@ -4,7 +4,7 @@ Covers:
   - F1  Output/inout ports declared in Python (provided_ports) are honoured by
         the parser even without a hand-written <TreeNodesModel>.
   - F8  Parser instance state (tree index + document port model) no longer leaks
-        between documents; a duplicate <Tree ID> is an error.
+        between documents; a duplicate <BehaviorTree ID> is an error.
   - F7  parse_*_to_registry() no longer swallows per-tree build failures.
   - F12 Numeric XML attributes are validated with an error naming the element,
         the attribute and the offending value.
@@ -85,9 +85,9 @@ def _first_child(root):
 # ─────────────────────────────────────────────────────────────────────────────
 
 PRODUCER_XML = (
-    '<BTEng><Tree ID="main"><Sequence name="root">'
+    '<root BTEng_format="1.0"><BehaviorTree ID="main"><Sequence name="root">'
     '<Producer target="{goal}" result="{reading}"/>'
-    '</Sequence></Tree></BTEng>'
+    '</Sequence></BehaviorTree></root>'
 )
 
 
@@ -109,18 +109,18 @@ class TestF1ManifestPortDirections:
 
     def test_generic_node_tag_also_resolves_directions(self, factory):
         xml = (
-            '<BTEng><Tree ID="main"><Sequence name="root">'
+            '<root BTEng_format="1.0"><BehaviorTree ID="main"><Sequence name="root">'
             '<Node type="Producer" result="{reading}"/>'
-            '</Sequence></Tree></BTEng>'
+            '</Sequence></BehaviorTree></root>'
         )
         node = _first_child(_parse(factory, xml))
         assert node.config.output_ports == {"result": "reading"}
 
     def test_undeclared_attribute_still_defaults_to_input(self, factory):
         xml = (
-            '<BTEng><Tree ID="main"><Sequence name="root">'
+            '<root BTEng_format="1.0"><BehaviorTree ID="main"><Sequence name="root">'
             '<Plain whatever="{key}"/>'
-            '</Sequence></Tree></BTEng>'
+            '</Sequence></BehaviorTree></root>'
         )
         node = _first_child(_parse(factory, xml))
         assert node.config.input_ports == {"whatever": "key"}
@@ -128,9 +128,9 @@ class TestF1ManifestPortDirections:
 
     def test_literal_attribute_is_still_a_param(self, factory):
         xml = (
-            '<BTEng><Tree ID="main"><Sequence name="root">'
+            '<root BTEng_format="1.0"><BehaviorTree ID="main"><Sequence name="root">'
             '<Producer result="not_a_ref"/>'
-            '</Sequence></Tree></BTEng>'
+            '</Sequence></BehaviorTree></root>'
         )
         node = _first_child(_parse(factory, xml))
         assert node.config.params["result"] == "not_a_ref"
@@ -140,9 +140,9 @@ class TestF1ManifestPortDirections:
 class TestF1InoutPorts:
     def test_python_inout_port_lands_in_both_maps(self, factory):
         xml = (
-            '<BTEng><Tree ID="main"><Sequence name="root">'
+            '<root BTEng_format="1.0"><BehaviorTree ID="main"><Sequence name="root">'
             '<Accumulator counter="{c}"/>'
-            '</Sequence></Tree></BTEng>'
+            '</Sequence></BehaviorTree></root>'
         )
         node = _first_child(_parse(factory, xml))
         assert node.config.input_ports == {"counter": "c"}
@@ -150,9 +150,9 @@ class TestF1InoutPorts:
 
     def test_inout_port_round_trips_through_the_blackboard(self, factory):
         xml = (
-            '<BTEng><Tree ID="main"><Sequence name="root">'
+            '<root BTEng_format="1.0"><BehaviorTree ID="main"><Sequence name="root">'
             '<Accumulator counter="{c}"/>'
-            '</Sequence></Tree></BTEng>'
+            '</Sequence></BehaviorTree></root>'
         )
         bb = Blackboard.create()
         bb.set("c", 4)
@@ -163,13 +163,13 @@ class TestF1InoutPorts:
     def test_inout_port_tag_in_tree_nodes_model(self, factory):
         """<inout_port> is what export_node_models_xml() emits for INOUT."""
         xml = (
-            '<BTEng>'
+            '<root BTEng_format="1.0">'
             '<TreeNodesModel>'
             '<Action ID="Plain"><inout_port name="slot"/></Action>'
             '</TreeNodesModel>'
-            '<Tree ID="main"><Sequence name="root">'
+            '<BehaviorTree ID="main"><Sequence name="root">'
             '<Plain slot="{s}"/>'
-            '</Sequence></Tree></BTEng>'
+            '</Sequence></BehaviorTree></root>'
         )
         node = _first_child(_parse(factory, xml))
         assert node.config.input_ports == {"slot": "s"}
@@ -179,10 +179,10 @@ class TestF1InoutPorts:
         """The factory's own export must parse back to the same directions."""
         model = factory.export_node_models_xml()
         xml = (
-            '<BTEng>' + model +
-            '<Tree ID="main"><Sequence name="root">'
+            '<root BTEng_format="1.0">' + model +
+            '<BehaviorTree ID="main"><Sequence name="root">'
             '<Accumulator counter="{c}"/><Producer result="{r}"/>'
-            '</Sequence></Tree></BTEng>'
+            '</Sequence></BehaviorTree></root>'
         )
         acc, prod = _parse(factory, xml).get_children()
         assert acc.config.input_ports == {"counter": "c"}
@@ -195,13 +195,13 @@ class TestF1ExplicitModelWins:
     def test_tree_nodes_model_overrides_manifest_output(self, factory):
         """An explicit declaration beats provided_ports(), both directions."""
         xml = (
-            '<BTEng>'
+            '<root BTEng_format="1.0">'
             '<TreeNodesModel>'
             '<Action ID="Producer"><input_port name="result"/></Action>'
             '</TreeNodesModel>'
-            '<Tree ID="main"><Sequence name="root">'
+            '<BehaviorTree ID="main"><Sequence name="root">'
             '<Producer result="{reading}"/>'
-            '</Sequence></Tree></BTEng>'
+            '</Sequence></BehaviorTree></root>'
         )
         node = _first_child(_parse(factory, xml))
         assert node.config.input_ports == {"result": "reading"}
@@ -209,13 +209,13 @@ class TestF1ExplicitModelWins:
 
     def test_tree_nodes_model_overrides_manifest_input(self, factory):
         xml = (
-            '<BTEng>'
+            '<root BTEng_format="1.0">'
             '<TreeNodesModel>'
             '<Action ID="Producer"><output_port name="target"/></Action>'
             '</TreeNodesModel>'
-            '<Tree ID="main"><Sequence name="root">'
+            '<BehaviorTree ID="main"><Sequence name="root">'
             '<Producer target="{goal}"/>'
-            '</Sequence></Tree></BTEng>'
+            '</Sequence></BehaviorTree></root>'
         )
         node = _first_child(_parse(factory, xml))
         assert node.config.output_ports == {"target": "goal"}
@@ -224,13 +224,13 @@ class TestF1ExplicitModelWins:
     def test_attribute_absent_from_the_model_falls_back_to_manifest(self, factory):
         """A partial <TreeNodesModel> entry must not mask the other ports."""
         xml = (
-            '<BTEng>'
+            '<root BTEng_format="1.0">'
             '<TreeNodesModel>'
             '<Action ID="Producer"><input_port name="target"/></Action>'
             '</TreeNodesModel>'
-            '<Tree ID="main"><Sequence name="root">'
+            '<BehaviorTree ID="main"><Sequence name="root">'
             '<Producer target="{goal}" result="{reading}"/>'
-            '</Sequence></Tree></BTEng>'
+            '</Sequence></BehaviorTree></root>'
         )
         node = _first_child(_parse(factory, xml))
         assert node.config.input_ports == {"target": "goal"}
@@ -241,9 +241,9 @@ class TestF1ExplicitModelWins:
         parser = XMLTreeParser(factory=factory)
         parser._port_model.update({"Plain": {"out": "output_port"}})
         xml = (
-            '<BTEng><Tree ID="main"><Sequence name="root">'
+            '<root BTEng_format="1.0"><BehaviorTree ID="main"><Sequence name="root">'
             '<Plain out="{o}"/>'
-            '</Sequence></Tree></BTEng>'
+            '</Sequence></BehaviorTree></root>'
         )
         node = _first_child(parser.parse_string(xml))
         assert node.config.output_ports == {"out": "o"}
@@ -252,13 +252,13 @@ class TestF1ExplicitModelWins:
         parser = XMLTreeParser(factory=factory)
         parser._port_model.update({"Plain": {"out": "output_port"}})
         xml = (
-            '<BTEng>'
+            '<root BTEng_format="1.0">'
             '<TreeNodesModel>'
             '<Action ID="Plain"><input_port name="out"/></Action>'
             '</TreeNodesModel>'
-            '<Tree ID="main"><Sequence name="root">'
+            '<BehaviorTree ID="main"><Sequence name="root">'
             '<Plain out="{o}"/>'
-            '</Sequence></Tree></BTEng>'
+            '</Sequence></BehaviorTree></root>'
         )
         node = _first_child(parser.parse_string(xml))
         assert node.config.input_ports == {"out": "o"}
@@ -270,15 +270,15 @@ class TestF1ExplicitModelWins:
 # ─────────────────────────────────────────────────────────────────────────────
 
 DOC_A = (
-    '<BTEng>'
-    '<Tree ID="a"><Sequence name="a_root"><Plain/></Sequence></Tree>'
-    '<Tree ID="helper"><Sequence name="helper_root"><Plain/></Sequence></Tree>'
-    '</BTEng>'
+    '<root BTEng_format="1.0">'
+    '<BehaviorTree ID="a"><Sequence name="a_root"><Plain/></Sequence></BehaviorTree>'
+    '<BehaviorTree ID="helper"><Sequence name="helper_root"><Plain/></Sequence></BehaviorTree>'
+    '</root>'
 )
 DOC_B = (
-    '<BTEng>'
-    '<Tree ID="b"><Sequence name="b_root"><Plain/></Sequence></Tree>'
-    '</BTEng>'
+    '<root BTEng_format="1.0">'
+    '<BehaviorTree ID="b"><Sequence name="b_root"><Plain/></Sequence></BehaviorTree>'
+    '</root>'
 )
 
 
@@ -293,9 +293,9 @@ class TestF8DocumentIsolation:
         parser.parse_string(DOC_A)
 
         leaky = (
-            '<BTEng><Tree ID="b"><Sequence name="b_root">'
+            '<root BTEng_format="1.0"><BehaviorTree ID="b"><Sequence name="b_root">'
             '<SubTree ID="helper"/>'
-            '</Sequence></Tree></BTEng>'
+            '</Sequence></BehaviorTree></root>'
         )
         with pytest.raises(KeyError, match="helper"):
             parser.parse_string(leaky)
@@ -309,20 +309,20 @@ class TestF8DocumentIsolation:
     def test_port_model_from_first_document_does_not_leak(self, factory):
         parser = XMLTreeParser(factory=factory)
         doc1 = (
-            '<BTEng>'
+            '<root BTEng_format="1.0">'
             '<TreeNodesModel>'
             '<Action ID="Plain"><output_port name="out"/></Action>'
             '</TreeNodesModel>'
-            '<Tree ID="t"><Sequence name="r"><Plain out="{o}"/></Sequence></Tree>'
-            '</BTEng>'
+            '<BehaviorTree ID="t"><Sequence name="r"><Plain out="{o}"/></Sequence></BehaviorTree>'
+            '</root>'
         )
         first = _first_child(parser.parse_string(doc1))
         assert first.config.output_ports == {"out": "o"}
 
         doc2 = (
-            '<BTEng>'
-            '<Tree ID="t"><Sequence name="r"><Plain out="{o}"/></Sequence></Tree>'
-            '</BTEng>'
+            '<root BTEng_format="1.0">'
+            '<BehaviorTree ID="t"><Sequence name="r"><Plain out="{o}"/></Sequence></BehaviorTree>'
+            '</root>'
         )
         second = _first_child(parser.parse_string(doc2))
         assert second.config.output_ports == {}
@@ -339,17 +339,17 @@ class TestF8DocumentIsolation:
         parser = XMLTreeParser(factory=factory)
         with pytest.raises(ValueError):
             parser.parse_string(
-                '<BTEng><Tree ID="x"><Nope/></Tree></BTEng>'
+                '<root BTEng_format="1.0"><BehaviorTree ID="x"><Nope/></BehaviorTree></root>'
             )
         assert parser.parse_string(DOC_B).name == "b_root"
 
 
 class TestF8DuplicateTreeId:
     DUP = (
-        '<BTEng>'
-        '<Tree ID="t"><Sequence name="first"><Plain/></Sequence></Tree>'
-        '<Tree ID="t"><Sequence name="second"><Plain/></Sequence></Tree>'
-        '</BTEng>'
+        '<root BTEng_format="1.0">'
+        '<BehaviorTree ID="t"><Sequence name="first"><Plain/></Sequence></BehaviorTree>'
+        '<BehaviorTree ID="t"><Sequence name="second"><Plain/></Sequence></BehaviorTree>'
+        '</root>'
     )
 
     def test_duplicate_id_raises_naming_the_id(self, factory):
@@ -368,10 +368,10 @@ class TestF8DuplicateTreeId:
 
     def test_distinct_ids_are_fine(self, factory):
         ok = (
-            '<BTEng>'
-            '<Tree ID="t1"><Sequence name="first"><Plain/></Sequence></Tree>'
-            '<Tree ID="t2"><Sequence name="second"><Plain/></Sequence></Tree>'
-            '</BTEng>'
+            '<root BTEng_format="1.0">'
+            '<BehaviorTree ID="t1"><Sequence name="first"><Plain/></Sequence></BehaviorTree>'
+            '<BehaviorTree ID="t2"><Sequence name="second"><Plain/></Sequence></BehaviorTree>'
+            '</root>'
         )
         assert _parse(factory, ok, tree_id="t2").name == "second"
 
@@ -381,12 +381,12 @@ class TestF8DuplicateTreeId:
 # ─────────────────────────────────────────────────────────────────────────────
 
 MIXED_XML = (
-    '<BTEng>'
-    '<Tree ID="good"><Sequence name="g"><Plain/></Sequence></Tree>'
-    '<Tree ID="typo"><Sequence name="t"><Plani/></Sequence></Tree>'
-    '<Tree ID="two_roots"><Plain/><Plain/></Tree>'
-    '<Tree ID="also_good"><Sequence name="ag"><Plain/></Sequence></Tree>'
-    '</BTEng>'
+    '<root BTEng_format="1.0">'
+    '<BehaviorTree ID="good"><Sequence name="g"><Plain/></Sequence></BehaviorTree>'
+    '<BehaviorTree ID="typo"><Sequence name="t"><Plani/></Sequence></BehaviorTree>'
+    '<BehaviorTree ID="two_roots"><Plain/><Plain/></BehaviorTree>'
+    '<BehaviorTree ID="also_good"><Sequence name="ag"><Plain/></Sequence></BehaviorTree>'
+    '</root>'
 )
 
 
@@ -451,19 +451,21 @@ class TestF7RegistryErrorsSurfaced:
 # ─────────────────────────────────────────────────────────────────────────────
 
 def _tree(body: str) -> str:
-    return f'<BTEng><Tree ID="main">{body}</Tree></BTEng>'
+    return f'<root BTEng_format="1.0"><BehaviorTree ID="main">{body}</BehaviorTree></root>'
 
 
 class TestF12NumericValidation:
     @pytest.mark.parametrize(
         "body, tag, attr",
         [
-            ('<Parallel success_threshold="two"><Plain/><Plain/></Parallel>',
-             "Parallel", "success_threshold"),
-            ('<Parallel failure_threshold="1.5"><Plain/><Plain/></Parallel>',
-             "Parallel", "failure_threshold"),
-            ('<Retry max_attempts="2.5"><Plain/></Retry>', "Retry", "max_attempts"),
-            ('<Retry num_attempts="x"><Plain/></Retry>', "Retry", "num_attempts"),
+            ('<Parallel success_count="two"><Plain/><Plain/></Parallel>',
+             "Parallel", "success_count"),
+            ('<Parallel failure_count="1.5"><Plain/><Plain/></Parallel>',
+             "Parallel", "failure_count"),
+            ('<RetryUntilSuccessful num_attempts="2.5"><Plain/></RetryUntilSuccessful>',
+             "RetryUntilSuccessful", "num_attempts"),
+            ('<RetryUntilSuccessful num_attempts="x"><Plain/></RetryUntilSuccessful>',
+             "RetryUntilSuccessful", "num_attempts"),
             ('<Timeout msec=""><Plain/></Timeout>', "Timeout", "msec"),
             ('<Timeout msec="abc"><Plain/></Timeout>', "Timeout", "msec"),
             ('<Timeout duration="soon"><Plain/></Timeout>', "Timeout", "duration"),
@@ -480,7 +482,7 @@ class TestF12NumericValidation:
 
     def test_integer_attribute_says_integer(self, factory):
         with pytest.raises(ValueError, match="expected an integer"):
-            _parse(factory, _tree('<Retry max_attempts="2.5"><Plain/></Retry>'))
+            _parse(factory, _tree('<RetryUntilSuccessful num_attempts="2.5"><Plain/></RetryUntilSuccessful>'))
 
     def test_float_attribute_says_number(self, factory):
         with pytest.raises(ValueError, match="expected a number"):
@@ -489,13 +491,13 @@ class TestF12NumericValidation:
     @pytest.mark.parametrize(
         "body, attr",
         [
-            ('<Parallel success_threshold="{n}"><Plain/><Plain/></Parallel>',
-             "success_threshold"),
-            ('<Parallel failure_threshold="{n}"><Plain/><Plain/></Parallel>',
-             "failure_threshold"),
-            ('<Retry max_attempts="{n}"><Plain/></Retry>', "max_attempts"),
-            ('<Retry num_attempts="{n}"><Plain/></Retry>', "num_attempts"),
+            ('<Parallel success_count="{n}"><Plain/><Plain/></Parallel>',
+             "success_count"),
+            ('<Parallel failure_count="{n}"><Plain/><Plain/></Parallel>',
+             "failure_count"),
+            ('<RetryUntilSuccessful num_attempts="{n}"><Plain/></RetryUntilSuccessful>', "num_attempts"),
             ('<Timeout duration="{d}"><Plain/></Timeout>', "duration"),
+            ('<Timeout msec="{d}"><Plain/></Timeout>', "msec"),
             ('<RateController hz="{rate}"><Plain/></RateController>', "hz"),
         ],
     )
@@ -507,17 +509,10 @@ class TestF12NumericValidation:
         assert node.config.input_ports.get(attr), node.config.input_ports
         assert attr not in node.config.params
 
-    def test_msec_stays_a_build_time_literal_and_says_so(self, factory):
-        """Timeout declares `duration`, not `msec` — binding msec would look
-        right and do nothing, so it is rejected with the form that works."""
-        with pytest.raises(ValueError) as exc:
-            _parse(factory, _tree('<Timeout msec="{ms}"><Plain/></Timeout>'))
-        message = str(exc.value)
-        assert "literal" in message and "duration" in message, message
 
     def test_malformed_brace_form_is_also_rejected_as_non_literal(self, factory):
         with pytest.raises(ValueError, match="literal"):
-            _parse(factory, _tree('<Retry max_attempts="{a b}"><Plain/></Retry>'))
+            _parse(factory, _tree('<RetryUntilSuccessful num_attempts="{a b}"><Plain/></RetryUntilSuccessful>'))
 
     @pytest.mark.parametrize("hz", ["0", "0.0", "-1", "-0.5"])
     def test_non_positive_hz_is_rejected_at_parse_time(self, factory, hz):
@@ -541,7 +536,7 @@ class TestF12ValidValuesStillWork:
     def test_thresholds(self, factory):
         root = _parse(
             factory,
-            _tree('<Parallel name="p" success_threshold="2" failure_threshold="1">'
+            _tree('<Parallel name="p" success_count="2" failure_count="1">'
                   '<Plain/><Plain/></Parallel>'),
         )
         assert root.execute_tick() == NodeStatus.SUCCESS
@@ -550,7 +545,7 @@ class TestF12ValidValuesStillWork:
         """-1 is meaningful for Parallel, so only hz rejects non-positive values."""
         root = _parse(
             factory,
-            _tree('<Parallel name="p" success_threshold="-1"><Plain/></Parallel>'),
+            _tree('<Parallel name="p" success_count="-1"><Plain/></Parallel>'),
         )
         assert root.execute_tick() == NodeStatus.SUCCESS
 
@@ -559,9 +554,147 @@ class TestF12ValidValuesStillWork:
         assert root is not None
 
     def test_whitespace_around_a_number_is_tolerated(self, factory):
-        root = _parse(factory, _tree('<Retry max_attempts=" 3 "><Plain/></Retry>'))
+        root = _parse(factory, _tree('<RetryUntilSuccessful num_attempts=" 3 "><Plain/></RetryUntilSuccessful>'))
         assert root is not None
 
     def test_retry_and_timeout_defaults_when_attributes_absent(self, factory):
-        assert _parse(factory, _tree('<Retry><Plain/></Retry>')) is not None
+        assert _parse(factory, _tree('<RetryUntilSuccessful><Plain/></RetryUntilSuccessful>')) is not None
         assert _parse(factory, _tree('<Timeout><Plain/></Timeout>')) is not None
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Format 1.0: BehaviorTree.CPP names, Timeout in milliseconds, old dialect refused
+# ─────────────────────────────────────────────────────────────────────────────
+
+
+class TestFormat10Document:
+    def test_plain_btcpp_document_loads(self, factory):
+        xml = ('<root BTCPP_format="4" main_tree_to_execute="main">'
+               '<BehaviorTree ID="main"><Plain/></BehaviorTree></root>')
+        assert _parse(factory, xml).execute_tick() == NodeStatus.SUCCESS
+
+    def test_bteng_format_1_0_loads(self, factory):
+        assert _parse(factory, _tree("<Plain/>")).execute_tick() == NodeStatus.SUCCESS
+
+    def test_unsupported_bteng_format_is_rejected(self, factory):
+        xml = '<root BTEng_format="2.0"><BehaviorTree ID="m"><Plain/></BehaviorTree></root>'
+        with pytest.raises(ValueError, match="unsupported version"):
+            _parse(factory, xml)
+
+    @pytest.mark.parametrize("xml", [
+        '<BTEng><Tree ID="m"><Plain/></Tree></BTEng>',
+        '<BTEng format_version="1.0"><Tree ID="m"><Plain/></Tree></BTEng>',
+        '<root><Tree ID="m"><Plain/></Tree></root>',
+        '<root format_version="1.0"><BehaviorTree ID="m"><Plain/></BehaviorTree></root>',
+    ])
+    def test_old_dialect_is_refused_with_conversion_help(self, factory, xml):
+        """Never guessed at: the old dialect's duration="2.5" meant seconds."""
+        with pytest.raises(ValueError) as exc:
+            _parse(factory, xml)
+        message = str(exc.value)
+        assert "old BTEng XML format" in message, message
+        assert "MILLISECONDS" in message, message
+
+    def test_other_root_element_is_rejected(self, factory):
+        with pytest.raises(ValueError, match="must be <root>"):
+            _parse(factory, '<trees><BehaviorTree ID="m"><Plain/></BehaviorTree></trees>')
+
+    def test_old_retry_tag_names_its_replacement(self, factory):
+        with pytest.raises(ValueError, match="RetryUntilSuccessful"):
+            _parse(factory, _tree('<Retry num_attempts="2"><Plain/></Retry>'))
+
+    def test_retry_until_successful_retries(self, factory):
+        factory.register(_Fail, "AlwaysFail")
+        _Fail.ticks = 0
+        root = _parse(factory, _tree(
+            '<RetryUntilSuccessful num_attempts="2"><AlwaysFail/></RetryUntilSuccessful>'))
+        status = NodeStatus.RUNNING
+        for _ in range(10):
+            status = root.execute_tick()
+            if status != NodeStatus.RUNNING:
+                break
+        assert status == NodeStatus.FAILURE
+        assert _Fail.ticks == 2
+
+
+class _Fail(ActionNode):
+    ticks = 0
+
+    def tick(self):
+        type(self).ticks += 1
+        return NodeStatus.FAILURE
+
+
+class TestBuiltinAttributesAreChecked:
+    """An unknown attribute on a built-in used to become a param nobody read."""
+
+    def test_btcpp_parallel_count_is_honoured(self, factory):
+        root = _parse(factory, _tree(
+            '<Parallel success_count="1"><Plain/><Plain/></Parallel>'))
+        assert root._raw_threshold_from_port() == 1
+
+    @pytest.mark.parametrize("body, old, new", [
+        ('<Parallel success_threshold="1"><Plain/></Parallel>', "success_threshold", "success_count"),
+        ('<Parallel failure_threshold="1"><Plain/></Parallel>', "failure_threshold", "failure_count"),
+        ('<RetryUntilSuccessful max_attempts="2"><Plain/></RetryUntilSuccessful>',
+         "max_attempts", "num_attempts"),
+    ])
+    def test_renamed_attribute_names_the_new_one(self, factory, body, old, new):
+        with pytest.raises(ValueError) as exc:
+            _parse(factory, _tree(body))
+        assert old in str(exc.value) and new in str(exc.value), str(exc.value)
+
+    @pytest.mark.parametrize("body", [
+        '<Sequence foo="1"><Plain/></Sequence>',
+        '<Timeout seconds="2"><Plain/></Timeout>',
+        '<Inverter msec="1"><Plain/></Inverter>',
+    ])
+    def test_unknown_attribute_is_an_error(self, factory, body):
+        with pytest.raises(ValueError, match="unknown attribute"):
+            _parse(factory, _tree(body))
+
+    def test_name_is_always_allowed(self, factory):
+        assert _parse(factory, _tree('<Sequence name="s"><Plain/></Sequence>')) is not None
+
+
+class TestTimeoutMilliseconds:
+    def test_duration_literal_is_milliseconds(self, factory):
+        root = _parse(factory, _tree('<Timeout duration="2500"><Plain/></Timeout>'))
+        assert root._budget() == pytest.approx(2.5)
+
+    def test_msec_is_a_synonym(self, factory):
+        root = _parse(factory, _tree('<Timeout msec="2500"><Plain/></Timeout>'))
+        assert root._budget() == pytest.approx(2.5)
+
+    def test_blackboard_value_is_milliseconds(self, factory):
+        bb = Blackboard.create()
+        bb.set("budget_ms", 750)
+        root = _parse(factory, _tree('<Timeout duration="{budget_ms}"><Plain/></Timeout>'),
+                      blackboard=bb)
+        assert root._budget() == pytest.approx(0.75)
+
+    def test_both_spellings_is_an_error(self, factory):
+        with pytest.raises(ValueError, match="either duration or msec"):
+            _parse(factory, _tree('<Timeout duration="1" msec="1"><Plain/></Timeout>'))
+
+    def test_negative_is_an_error(self, factory):
+        with pytest.raises(ValueError, match="negative"):
+            _parse(factory, _tree('<Timeout duration="-5"><Plain/></Timeout>'))
+
+
+class TestAutoremap:
+    _DOC = ('<root BTEng_format="1.0" main_tree_to_execute="main">'
+            '<BehaviorTree ID="main"><SubTree ID="sub"{attr}/></BehaviorTree>'
+            '<BehaviorTree ID="sub"><Plain/></BehaviorTree></root>')
+
+    @pytest.mark.parametrize("attr", ['', ' _autoremap="true"', ' _autoremap="TRUE"'])
+    def test_true_or_absent_falls_through(self, factory, attr):
+        assert _parse(factory, self._DOC.format(attr=attr)).execute_tick() == NodeStatus.SUCCESS
+
+    def test_false_is_refused_not_ignored(self, factory):
+        with pytest.raises(ValueError, match="isolated"):
+            _parse(factory, self._DOC.format(attr=' _autoremap="false"'))
+
+    def test_autoremap_is_not_allowed_on_other_nodes(self, factory):
+        with pytest.raises(ValueError, match="reserved"):
+            _parse(factory, _tree('<Plain _autoremap="true"/>'))

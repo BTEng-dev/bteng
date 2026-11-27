@@ -87,23 +87,23 @@ When the XML parser encounters a `<SubTree>` element, it automatically creates a
 scope for that subtree. Port attributes on the `<SubTree>` element define the remapping:
 
 ```xml
-<BTEng main_tree_to_execute="main">
-  <Tree ID="main">
+<root BTEng_format="1.0" main_tree_to_execute="main">
+  <BehaviorTree ID="main">
     <Sequence name="root">
       <!-- Each SubTree gets its own child scope -->
       <SubTree ID="approach" target="{pickup_goal}"/>
       <SubTree ID="approach" target="{dropoff_goal}"/>
     </Sequence>
-  </Tree>
+  </BehaviorTree>
 
-  <Tree ID="approach">
+  <BehaviorTree ID="approach">
     <Sequence name="approach_root">
       <!-- "target" is a local name; mapped to different parent keys each time -->
       <Condition ID="TargetValid" target="{target}"/>
       <Action    ID="Navigate"    target="{target}"/>
     </Sequence>
-  </Tree>
-</BTEng>
+  </BehaviorTree>
+</root>
 ```
 
 The first `SubTree` creates a child scope with `{"target": "pickup_goal"}`. The second

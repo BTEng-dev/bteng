@@ -68,7 +68,7 @@ def parse():
     factory.register(XmlLeaf, "Leaf")
 
     def _parse(body: str, bb: Blackboard = None):
-        xml = f'<root><Tree ID="t">{body}</Tree></root>'
+        xml = f'<root><BehaviorTree ID="t">{body}</BehaviorTree></root>'
         return XMLTreeParser(factory).parse_string(xml, blackboard=bb or Blackboard())
     return _parse
 
@@ -357,8 +357,8 @@ class TestXml:
         factory = NodeFactory()
         factory.register(XmlLeaf, "Leaf")
         xml = """<root>
-          <Tree ID="main"><SubTree ID="sub" _skipIf="skip"/></Tree>
-          <Tree ID="sub"><Leaf/></Tree>
+          <BehaviorTree ID="main"><SubTree ID="sub" _skipIf="skip"/></BehaviorTree>
+          <BehaviorTree ID="sub"><Leaf/></BehaviorTree>
         </root>"""
         bb = Blackboard()
         bb.set("skip", True)

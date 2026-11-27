@@ -29,14 +29,14 @@ class DoWork(ActionNode):
 ## Step 2 — write the XML tree
 
 ```xml
-<BTEng main_tree_to_execute="main">
-  <Tree ID="main">
+<root BTEng_format="1.0" main_tree_to_execute="main">
+  <BehaviorTree ID="main">
     <Sequence name="root">
       <Condition ID="IsReady"/>
       <Action    ID="DoWork"/>
     </Sequence>
-  </Tree>
-</BTEng>
+  </BehaviorTree>
+</root>
 ```
 
 The `ID` attribute on each node must match the class name (or the custom name passed

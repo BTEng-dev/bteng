@@ -9,14 +9,18 @@ from bteng.core.node import DecoratorNode, NodeStatus
 
 
 class Timeout(DecoratorNode):
-    """Halt child and return FAILURE if it runs longer than *duration* seconds.
+    """Halt child and return FAILURE if it runs longer than its time budget.
 
     Otherwise returns the child's status unchanged, SKIPPED included.
 
-    ``duration`` is a declared input port, re-read every tick, so
-    ``<Timeout duration="{budget}"/>`` resolves against the blackboard.
-    ``msec`` remains a build-time literal (it is converted to seconds by the
-    parser); use ``duration`` for the blackboard form.
+    Units differ between the two ways of building one, on purpose:
+
+    - **XML / ports: milliseconds.**  ``<Timeout duration="2500">`` is 2.5 s.
+      ``msec`` (BehaviorTree.CPP's name) is accepted as a synonym.  Both are
+      input ports re-read every tick, so ``duration="{budget_ms}"`` reads a
+      millisecond value from the blackboard.
+    - **Python constructor: seconds.**  ``Timeout(duration=2.5)`` is 2.5 s,
+      used when no port supplies a value.
     """
 
     def __init__(
@@ -36,18 +40,28 @@ class Timeout(DecoratorNode):
     def provided_ports(cls):
         from bteng.core.node import InputPort
 
-        return [InputPort("duration", "Seconds the child may run before it is halted",
-                          default=1.0)]
+        return [
+            InputPort("duration", "Milliseconds the child may run before it is halted",
+                      default=1000),
+            InputPort("msec", "Synonym of duration (BehaviorTree.CPP name), milliseconds",
+                      default=1000),
+        ]
 
     def _budget(self) -> float:
-        raw = self.get_input("duration", self._duration)
-        try:
-            return float(raw)
-        except (TypeError, ValueError):
-            self.set_feedback_message(
-                f"duration={raw!r} is not a number; using {self._duration}"
-            )
-            return self._duration
+        """Seconds allowed this tick: a port (milliseconds), else the ctor value."""
+        for port in ("duration", "msec"):
+            raw = self.get_input(port, None)
+            if raw is None:
+                continue
+            try:
+                return float(raw) / 1000.0
+            except (TypeError, ValueError):
+                self.set_feedback_message(
+                    f"{port}={raw!r} is not a number of milliseconds; "
+                    f"using {self._duration * 1000:g}"
+                )
+                return self._duration
+        return self._duration
 
     def tick(self) -> NodeStatus:
         duration = self._budget()

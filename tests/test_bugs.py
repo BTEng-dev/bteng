@@ -403,19 +403,19 @@ class TestBug6BlackboardReset:
 class TestBug7CyclicSubtree:
     def test_direct_cycle_raises_value_error(self):
         xml = (
-            '<BTEng><Tree ID="A">'
+            '<root BTEng_format="1.0"><BehaviorTree ID="A">'
             '<Sequence name="s"><SubTree ID="A"/></Sequence>'
-            '</Tree></BTEng>'
+            '</BehaviorTree></root>'
         )
         with pytest.raises(ValueError, match="[Cc]yclic"):
             XMLTreeParser().parse_string(xml)
 
     def test_indirect_cycle_raises_value_error(self):
         xml = (
-            '<BTEng>'
-            '<Tree ID="A"><Sequence name="s"><SubTree ID="B"/></Sequence></Tree>'
-            '<Tree ID="B"><Sequence name="s"><SubTree ID="A"/></Sequence></Tree>'
-            '</BTEng>'
+            '<root BTEng_format="1.0">'
+            '<BehaviorTree ID="A"><Sequence name="s"><SubTree ID="B"/></Sequence></BehaviorTree>'
+            '<BehaviorTree ID="B"><Sequence name="s"><SubTree ID="A"/></Sequence></BehaviorTree>'
+            '</root>'
         )
         with pytest.raises(ValueError, match="[Cc]yclic"):
             XMLTreeParser().parse_string(xml, tree_id="A")
@@ -425,10 +425,10 @@ class TestBug7CyclicSubtree:
         NodeFactory.get_instance().register(FA, "__DummyA__")
 
         xml = (
-            '<BTEng>'
-            '<Tree ID="main"><Sequence name="s"><SubTree ID="sub"/></Sequence></Tree>'
-            '<Tree ID="sub"><Sequence name="s2"><Action ID="__DummyA__" name="a"/></Sequence></Tree>'
-            '</BTEng>'
+            '<root BTEng_format="1.0">'
+            '<BehaviorTree ID="main"><Sequence name="s"><SubTree ID="sub"/></Sequence></BehaviorTree>'
+            '<BehaviorTree ID="sub"><Sequence name="s2"><Action ID="__DummyA__" name="a"/></Sequence></BehaviorTree>'
+            '</root>'
         )
         # Should not raise
         try:
@@ -448,19 +448,17 @@ class TestBug8TimeoutParsing:
         return XMLTreeParser._decorator_kwargs("Timeout", el)
 
     def test_duration_seconds(self):
-        kw = self._kw('<Timeout duration="2.5"/>')
+        kw = self._kw('<Timeout duration="2500"/>')
         assert abs(kw["duration"] - 2.5) < 1e-9
 
     def test_msec(self):
         kw = self._kw('<Timeout msec="500"/>')
         assert abs(kw["duration"] - 0.5) < 1e-9
 
-    def test_duration_and_msec_msec_wins(self):
-        """When both present, msec branch takes precedence."""
-        kw = self._kw('<Timeout duration="2.0" msec="500"/>')
-        assert abs(kw["duration"] - 0.5) < 1e-9, (
-            f"Expected 0.5 (from msec=500), got {kw['duration']}"
-        )
+    def test_duration_and_msec_together_is_an_error(self):
+        """Both are milliseconds now, so giving both is ambiguous, not a priority rule."""
+        with pytest.raises(ValueError, match="either duration or msec"):
+            self._kw('<Timeout duration="2000" msec="500"/>')
 
     def test_zero_msec_is_zero_duration(self):
         kw = self._kw('<Timeout msec="0"/>')
@@ -763,10 +761,10 @@ class TestP6TreeRegistryConnected:
         NodeFactory.get_instance().register(DummyNode, "DummyNode")
 
         xml = (
-            '<BTEng>'
-            '<Tree ID="tree1"><Sequence name="s"><Action ID="DummyNode" name="a"/></Sequence></Tree>'
-            '<Tree ID="tree2"><Sequence name="s"><Action ID="DummyNode" name="b"/></Sequence></Tree>'
-            '</BTEng>'
+            '<root BTEng_format="1.0">'
+            '<BehaviorTree ID="tree1"><Sequence name="s"><Action ID="DummyNode" name="a"/></Sequence></BehaviorTree>'
+            '<BehaviorTree ID="tree2"><Sequence name="s"><Action ID="DummyNode" name="b"/></Sequence></BehaviorTree>'
+            '</root>'
         )
         registry = XMLTreeParser().parse_string_to_registry(xml)
         ids = set(registry.ids())
@@ -783,9 +781,9 @@ class TestP6TreeRegistryConnected:
         NodeFactory.get_instance().register(ANode, "ANode")
 
         xml = (
-            '<BTEng>'
-            '<Tree ID="t1"><Sequence name="s"><Action ID="ANode" name="x"/></Sequence></Tree>'
-            '</BTEng>'
+            '<root BTEng_format="1.0">'
+            '<BehaviorTree ID="t1"><Sequence name="s"><Action ID="ANode" name="x"/></Sequence></BehaviorTree>'
+            '</root>'
         )
         registry = XMLTreeParser().parse_string_to_registry(xml)
         tree = registry.get("t1")
@@ -976,15 +974,15 @@ class TestP11ParallelThresholdDefault:
         from bteng.xml_parser.parser import XMLTreeParser
 
         NodeFactory.get_instance().register(MockActionNode, "MockAction")
-        xml = ('<BTEng><Tree ID="main"><Parallel name="p">'
+        xml = ('<root BTEng_format="1.0"><BehaviorTree ID="main"><Parallel name="p">'
                '<MockAction name="a"/><MockAction name="b"/>'
-               '</Parallel></Tree></BTEng>')
+               '</Parallel></BehaviorTree></root>')
         root = XMLTreeParser().parse_string(xml)
         self._tree(root).validate()
 
     def test_declared_default_is_minus_one(self):
         ports = {p.name: p for p in ParallelNode.provided_ports()}
-        assert ports["success_threshold"].default == -1
+        assert ports["success_count"].default == -1
 
     def test_threshold_semantics_unchanged(self):
         """-1 still means "all children", so the fix is validation-only."""

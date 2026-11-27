@@ -193,12 +193,12 @@ class TestSuccessThresholdZeroMeansAll:
 
         xml = """
         <root main_tree_to_execute="T">
-          <Tree ID="T">
-            <Parallel success_threshold="0">
+          <BehaviorTree ID="T">
+            <Parallel success_count="0">
               <Failing/>
               <Failing/>
             </Parallel>
-          </Tree>
+          </BehaviorTree>
         </root>
         """
         factory = NodeFactory()
@@ -320,7 +320,7 @@ class TestRequireAllSuccess:
 class TestSuccessThresholdPort:
     def _parallel_with_bb(self, bb: Blackboard) -> ParallelNode:
         cfg = NodeConfig(blackboard=bb,
-                         input_ports={"success_threshold": "max_ok"})
+                         input_ports={"success_count": "max_ok"})
         return ParallelNode("p", children=[_fixed(NodeStatus.SUCCESS, "A"),
                                            _fixed(NodeStatus.RUNNING, "B")],
                             config=cfg)
@@ -351,7 +351,7 @@ class TestSuccessThresholdPort:
         assert self._parallel_with_bb(bb).execute_tick() == NodeStatus.RUNNING
 
     def test_static_param_threshold_takes_effect(self):
-        cfg = NodeConfig(params={"success_threshold": 1})
+        cfg = NodeConfig(params={"success_count": 1})
         p = ParallelNode("p", children=[_fixed(NodeStatus.SUCCESS, "A"),
                                         _fixed(NodeStatus.RUNNING, "B")],
                          config=cfg)

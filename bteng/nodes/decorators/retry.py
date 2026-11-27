@@ -16,8 +16,9 @@ class Retry(DecoratorNode):
     max_attempts <= 0 means "no attempts allowed": FAILURE without ticking the
     child at all.
 
+    In XML this is ``<RetryUntilSuccessful>`` (BehaviorTree.CPP's name).
     ``num_attempts`` is a declared input port, re-read every tick, so
-    ``<Retry num_attempts="{max_tries}"/>`` resolves against the blackboard and
+    ``<RetryUntilSuccessful num_attempts="{max_tries}"/>`` resolves against the blackboard and
     the budget can change at runtime. Resolution order: blackboard mapping, then
     a literal XML attribute, then the constructor argument.
     """

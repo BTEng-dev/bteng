@@ -20,6 +20,8 @@ node.last_tick_duration             # wall-clock duration of last tick (seconds)
 node.failure_reason                 # string set via set_failure_reason()
 node.set_precondition(cond, pred)   # attach a precondition (see below)
 node.preconditions                  # {PreCond: predicate} — a copy
+node.set_postcondition(cond, script) # attach a postcondition (see below)
+node.postconditions                 # {PostCond: script} — a copy
 ```
 
 Override in subclasses:
@@ -80,6 +82,39 @@ If a predicate raises — for example an expression names a key that is not on t
 blackboard — `execute_tick()` raises `PreconditionError` naming the node and the
 attribute. A precondition-decided result is logged, traced and inspected like any
 other, with a feedback message such as `_skipIf: battery > 80 was true`.
+
+### Postconditions
+
+`PostCond` names the four postconditions. `ON_SUCCESS` / `ON_FAILURE` run in
+`execute_tick()` once the result is decided (including a result a precondition decided),
+then `POST` for either; nothing runs for `RUNNING` or `SKIPPED`. `ON_HALTED` runs from
+`halt()` when the node was `RUNNING`, after its children are halted.
+
+| `PostCond` | XML attribute | Runs when |
+|---|---|---|
+| `ON_SUCCESS` | `_onSuccess` | result is `SUCCESS` |
+| `ON_FAILURE` | `_onFailure` | result is `FAILURE` |
+| `POST` | `_post` | result is `SUCCESS` or `FAILURE`, after the two above |
+| `ON_HALTED` | `_onHalted` | a `RUNNING` node is halted |
+
+The action is either a script string (compiled immediately; see
+[XML: Postconditions](xml.md#postconditions)) or a callable that receives the node:
+
+```python
+from bteng import PostCond
+
+node.set_postcondition(PostCond.ON_SUCCESS, "done := true; count += 1")
+node.set_postcondition(PostCond.ON_HALTED, lambda n: print(n.name, "halted"))
+node.set_postcondition(PostCond.ON_SUCCESS, None)   # remove
+```
+
+A failing script — `=` or `+=` on a missing key, `'a' - 1` — raises
+`PostconditionError` with `.node`, `.attr` and `.key` set.
+
+> [!NOTE]
+> A custom node that overrides `halt()` without calling `super().halt()` must end it
+> with `self._post_halt(was_running)`, as it already calls `self._notify_halt()`, or
+> `_onHalted` will not fire for it.
 
 ---
 

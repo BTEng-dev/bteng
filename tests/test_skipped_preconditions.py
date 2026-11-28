@@ -369,9 +369,13 @@ class TestXml:
         with pytest.raises(ValueError, match="reserved"):
             parse('<Leaf _skipif="true"/>')
 
-    def test_postcondition_rejected_clearly(self, parse):
-        with pytest.raises(ValueError, match="postconditions are not supported"):
-            parse('<Leaf _onSuccess="x := 1"/>')
+    def test_postcondition_accepted(self, parse):
+        # Postconditions are supported since 0.4.0 (test_isolation_postconditions.py).
+        assert parse('<Leaf _onSuccess="x := 1"/>') is not None
+
+    def test_unknown_underscore_attribute_still_rejected(self, parse):
+        with pytest.raises(ValueError, match="reserved"):
+            parse('<Leaf _onTick="x := 1"/>')
 
     def test_bad_expression_rejected_at_load(self, parse):
         with pytest.raises(ValueError, match="_skipIf"):

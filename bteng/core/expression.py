@@ -26,6 +26,18 @@ not on the first tick.  ``eval()`` is never called.
 A name that is not on the blackboard when the expression is evaluated raises
 :class:`ExpressionError`, as BehaviorTree.CPP's ``Variable not found`` does.  A
 typo in a key name must not quietly read as "condition false".
+
+Postcondition scripts (``_onSuccess``, ``_onFailure``, ``_post``,
+``_onHalted``) are compiled by :func:`compile_script`: one or more assignments
+separated by ``;``, each ``NAME op expr`` where ``op`` is ``:=``, ``=``,
+``+=``, ``-=``, ``*=`` or ``/=`` and ``expr`` is the expression language above::
+
+    done := true
+    count += 1
+    state := 'DOCKED'; tries = 0
+
+``:=`` creates the key if needed; ``=`` and the compound operators require it
+to exist already, and raise :class:`ScriptError` at run time when it does not.
 """
 
 from __future__ import annotations
@@ -37,7 +49,10 @@ from typing import TYPE_CHECKING, Any, Callable, FrozenSet
 if TYPE_CHECKING:
     from bteng.blackboard.blackboard import Blackboard
 
-__all__ = ["Expression", "ExpressionError", "compile_expression"]
+__all__ = [
+    "Expression", "ExpressionError", "Script", "ScriptError",
+    "compile_expression", "compile_script",
+]
 
 
 class ExpressionError(ValueError):
@@ -196,6 +211,165 @@ def _compile(node: ast.AST, source: str, keys: set) -> Evaluator:
         return compare
 
     raise ExpressionError(
-        f"{source!r}: {type(node).__name__} is not allowed in a precondition "
+        f"{source!r}: {type(node).__name__} is not allowed in a pre/postcondition expression "
         f"(only comparisons, logic, arithmetic, literals and blackboard keys)"
     )
+
+
+# ── Postcondition scripts ─────────────────────────────────────────────────────
+
+class ScriptError(ExpressionError):
+    """A postcondition script statement failed when it ran.
+
+    ``key`` is the blackboard key the failing statement assigns to.
+    """
+
+    def __init__(self, message: str, key: str = "") -> None:
+        super().__init__(message)
+        self.key = key
+
+
+# Longest first, so ":=" and "+=" are not read as "=".
+_ASSIGN_OPS = (":=", "+=", "-=", "*=", "/=", "=")
+_COMPOUND_OPS = {
+    "+=": operator.add,
+    "-=": operator.sub,
+    "*=": operator.mul,
+    "/=": operator.truediv,
+}
+
+
+def _split_statements(text: str) -> list:
+    """Split *text* on ``;`` outside string literals."""
+    parts, start, i, n = [], 0, 0, len(text)
+    while i < n:
+        ch = text[i]
+        if ch in ("'", '"'):
+            i += 1
+            while i < n and text[i] != ch:
+                i += 2 if text[i] == "\\" else 1
+            i += 1
+        elif ch == ";":
+            parts.append(text[start:i])
+            start = i = i + 1
+        else:
+            i += 1
+    parts.append(text[start:])
+    return parts
+
+
+class _Statement:
+    __slots__ = ("target", "op", "expr")
+
+    def __init__(self, target: str, op: str, expr: Expression) -> None:
+        self.target = target
+        self.op = op
+        self.expr = expr
+
+
+class Script:
+    """A compiled postcondition script.
+
+    ``script.execute(blackboard, writer)`` runs the statements left to right
+    against *blackboard*; each sees the writes of the ones before it.
+    ``source`` is the original text, ``targets`` the keys it assigns and
+    ``keys`` the keys its right-hand sides read.  Calling it with a node —
+    ``script(node)`` — runs it against that node's blackboard.
+    """
+
+    __slots__ = ("source", "statements", "targets", "keys")
+
+    def __init__(self, source: str, statements: list) -> None:
+        self.source = source
+        self.statements = tuple(statements)
+        self.targets = tuple(s.target for s in statements)
+        keys: set = set()
+        for s in statements:
+            keys |= s.expr.keys
+        self.keys = frozenset(keys)
+
+    def execute(self, blackboard: "Blackboard | None", writer: str = "") -> None:
+        for st in self.statements:
+            key = st.target
+            if blackboard is None:
+                raise ScriptError(f"cannot assign {key!r}: the node has no blackboard", key)
+            try:
+                value = st.expr._eval(blackboard)
+            except ExpressionError as exc:
+                raise ScriptError(f"assigning {key!r}: {exc}", key) from exc
+            except Exception as exc:
+                raise ScriptError(
+                    f"assigning {key!r}: {st.expr.source!r} failed: "
+                    f"{type(exc).__name__}: {exc}", key,
+                ) from exc
+            if st.op != ":=":
+                if not blackboard.has(key):
+                    raise ScriptError(
+                        f"{key!r} {st.op} ...: key not found on the blackboard "
+                        f"(use := to create it)", key,
+                    )
+                if st.op != "=":
+                    current = blackboard.get(key)
+                    try:
+                        value = _COMPOUND_OPS[st.op](current, value)
+                    except Exception as exc:
+                        raise ScriptError(
+                            f"{key!r} {st.op} {st.expr.source!r}: cannot apply to "
+                            f"{current!r} and {value!r} ({type(exc).__name__}: {exc})", key,
+                        ) from exc
+            blackboard.set(key, value, writer=writer)
+
+    def __call__(self, node: Any) -> None:
+        self.execute(getattr(node, "blackboard", None), getattr(node, "uid", ""))
+
+    def __repr__(self) -> str:
+        return f"Script({self.source!r})"
+
+
+def compile_script(source: str) -> Script:
+    """Parse and check a postcondition script; raise :class:`ExpressionError` if bad.
+
+    Every check that does not need the blackboard happens here, when the tree
+    is built: syntax, forbidden constructs, a statement that is not an
+    assignment to a plain name.
+    """
+    if not isinstance(source, str) or not source.strip():
+        raise ExpressionError(f"empty postcondition script: {source!r}")
+    parts = _split_statements(source)
+    # One trailing ";" is allowed; an empty statement anywhere else is not.
+    if len(parts) > 1 and not parts[-1].strip():
+        parts.pop()
+    statements = []
+    for raw in parts:
+        text = raw.strip()
+        if not text:
+            raise ExpressionError(f"{source!r}: empty statement between ';'")
+        statements.append(_compile_statement(text, source))
+    return Script(source, statements)
+
+
+def _compile_statement(text: str, source: str) -> _Statement:
+    i, n = 0, len(text)
+    while i < n and (text[i].isalnum() or text[i] == "_"):
+        i += 1
+    target = text[:i]
+    rest = text[i:].lstrip()
+    op = next((o for o in _ASSIGN_OPS if rest.startswith(o)), None)
+    # "x == 1" is a comparison, not an assignment.
+    if op == "=" and rest.startswith("=="):
+        op = None
+    if not target.isidentifier() or op is None:
+        raise ExpressionError(
+            f"{source!r}: {text!r} is not an assignment; each statement must be "
+            f"KEY := expr, KEY = expr, or KEY += / -= / *= / /= expr"
+        )
+    if target in _NAMED_CONSTANTS:
+        raise ExpressionError(f"{source!r}: cannot assign to the constant {target!r}")
+    rhs = rest[len(op):]
+    if not rhs.strip():
+        raise ExpressionError(f"{source!r}: {text!r} has nothing after {op!r}")
+    try:
+        expr = compile_expression(rhs)
+    except ExpressionError as exc:
+        raise ExpressionError(f"{source!r}: in {text!r}: {exc}") from None
+    return _Statement(target, op, expr)

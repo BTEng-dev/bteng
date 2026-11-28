@@ -273,19 +273,36 @@ class MoveJ(StatefulActionNode):
 ```
 
 - References a `<BehaviorTree ID="pick">` defined in the same file
-- `target="{current_goal}"` creates a child Blackboard where local key `target`
-  maps to parent key `current_goal`
-- Static values (`key="fixed"`) are set directly in the child Blackboard
-- Keys not listed in the remapping fall through to the parent Blackboard
+- Each `<SubTree>` element gets its own Blackboard scope for that instance
+- `target="{current_goal}"` connects local key `target` to the caller's key
+  `current_goal`, for reads and writes
+- Static values (`key="fixed"`) are set inside the subtree's scope
+- Every other key follows `_autoremap`:
 
-`_autoremap="true"` is BehaviorTree.CPP's switch for that last rule. BTEng subtrees
-always fall through, so `"true"` or leaving it out behave the same here.
-`_autoremap="false"` is an error, because BTEng does not provide isolated subtrees.
+| `<SubTree ...>` | Unmapped keys inside the subtree |
+|---|---|
+| no `_autoremap`, or `_autoremap="false"` | **isolated**: private to that instance; the caller's keys are not visible and writes do not reach the caller |
+| `_autoremap="true"` | fall through to the caller, for reads **and** writes |
+
+This is BehaviorTree.CPP's rule, and BTEng Rust's: the same file means the same thing in
+every engine. `_autoremap` is true for `1`, `true`, `TRUE`, `True`, `yes` or `on`; any
+other value means false. Two instances of the same subtree never share their private
+keys. Pre- and postconditions written on the `<SubTree>` element itself use the
+**calling** tree's scope; those on nodes inside the subtree use the subtree's scope.
 
 > [!WARNING]
-> In BehaviorTree.CPP (and BTEng Rust) a subtree **without** `_autoremap="true"` is
-> isolated: unmapped keys do *not* reach the parent. Write `_autoremap="true"` whenever a
-> subtree relies on parent keys, and the file means the same thing in every engine.
+> **Changed in 0.4.0.** Earlier versions read unmapped keys from the caller whether or
+> not `_autoremap` was given, and refused `_autoremap="false"`. A subtree that reads or
+> writes caller keys it does not remap now needs `_autoremap="true"` (or a
+> `key="{key}"` remap per key) to keep working. Without it, a key the subtree expected
+> from the caller is simply absent inside the subtree: a precondition or script naming it
+> raises `PreconditionError`/`PostconditionError`, and a port bound to it reads its default.
+
+> [!NOTE]
+> Two small differences from BehaviorTree.CPP, shared with BTEng Rust: with
+> `_autoremap="true"` *every* unmapped key falls through (BehaviorTree.CPP keeps keys
+> starting with `_` private), and an `_autoremap` value that is not one of the truthy
+> spellings above means false rather than being an error.
 
 ---
 
@@ -335,13 +352,72 @@ escape `<`, `>` and `&` inside an XML attribute: `&lt;`, `&gt;`, `&amp;`.
 > `PreconditionError`, naming the node, the attribute and the key. It is never read as
 > false: a typo in a key name would otherwise silently disable the condition.
 
-Errors are reported early where possible: a malformed or forbidden expression, an
-unknown attribute starting with `_` (all such names are reserved), and the
-BehaviorTree.CPP postconditions `_onSuccess`, `_onFailure`, `_onHalted` and `_post`
-(not supported yet) all fail when the file is parsed.
+Errors are reported early where possible: a malformed or forbidden expression and an
+unknown attribute starting with `_` (all such names are reserved) fail when the file is
+parsed.
 
 A `<SubTree>`'s preconditions read the **calling** tree's blackboard, not the
 subtree's own scope.
+
+---
+
+## Postconditions
+
+Any element, `<SubTree>` included, can carry up to four postcondition attributes. Each
+holds a **script** that writes the blackboard. The names follow BehaviorTree.CPP v4.
+
+```xml
+<Sequence>
+  <Action ID="Dock" _onSuccess="state := 'DOCKED'; tries = 0"
+                    _onFailure="tries += 1"
+                    _post="attempts += 1"
+                    _onHalted="state := 'ABORTED'"/>
+  <Action ID="Report" _failureIf="state != 'DOCKED'"/>
+</Sequence>
+```
+
+| Attribute | Runs when |
+|---|---|
+| `_onSuccess` | the node's result for this tick is `SUCCESS` |
+| `_onFailure` | the node's result for this tick is `FAILURE` |
+| `_post` | the result is `SUCCESS` or `FAILURE` — after `_onSuccess` / `_onFailure` |
+| `_onHalted` | a node that was `RUNNING` is halted: by its parent, a `Timeout`, a reactive sibling, or its own `_while` turning false |
+
+- A result decided by a precondition counts: `_successIf` → `_onSuccess` then `_post`;
+  `_failureIf` → `_onFailure` then `_post`.
+- Nothing runs on `RUNNING` or `SKIPPED`.
+- Scripts run inside the node's tick, after its status is decided and before the parent
+  sees it — a sibling ticked next in the same tick sees the written values.
+- `_onHalted` runs after the node's own children have been halted, so a parent's
+  `_onHalted` sees what its children's wrote.
+
+### Script language
+
+One or more assignments separated by `;` (a trailing `;` is allowed):
+
+```
+statement := KEY op expression
+op        := ":=" | "=" | "+=" | "-=" | "*=" | "/="
+```
+
+The right-hand side is the [precondition expression language](#expression-language),
+unchanged. Statements run left to right; each sees the writes of the ones before it.
+
+| Operator | Meaning |
+|---|---|
+| `:=` | assign, creating the key if it does not exist yet |
+| `=` | assign to a key that must already exist |
+| `+=` `-=` `*=` `/=` | update a key that must already exist |
+
+A bare expression (`done`), a call, `.`, `[]`, or assigning to anything but a plain key
+name fails when the file is loaded, naming the element and attribute. At tick time,
+`=` or a compound operator on a missing key, or an operation that fails (`'a' - 1`,
+division by zero, a missing key on the right), raises `PostconditionError` naming the
+node, the attribute and the key. It is never silently skipped.
+
+> [!NOTE]
+> BTEng Rust checks keys and types when the tree is built; Python BTEng checks them
+> when the script runs. A file that is valid for Rust behaves the same in both.
 
 ---
 
@@ -453,7 +529,7 @@ these changes. They are never loaded with a guessed meaning, because the old
 | `<Timeout duration="2.5">` (seconds) | `<Timeout duration="2500">` (**milliseconds**) |
 | `<Timeout msec="500">` | `<Timeout duration="500">` (`msec` still works) |
 | `<Parallel success_threshold failure_threshold>` | `<Parallel success_count failure_count>` |
-| `<SubTree ID="x" .../>` | `<SubTree ID="x" ... _autoremap="true"/>` (recommended, same meaning) |
+| `<SubTree ID="x" .../>` | `<SubTree ID="x" ... _autoremap="true"/>` — **required** to keep the old meaning (since 0.4.0 a subtree without it is isolated) |
 
 A `Timeout duration="{key}"` reads the blackboard: whatever writes `key` must now write
 milliseconds.

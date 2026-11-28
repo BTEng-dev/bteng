@@ -38,10 +38,20 @@ Port remapping:
   - ``attr="{key}"``  → blackboard lookup / write of *key*
   - ``attr="value"``  → static parameter
 
-Preconditions (any element, BehaviorTree.CPP spelling):
+Preconditions and postconditions (any element, BehaviorTree.CPP spelling):
   - ``_failureIf="expr"``, ``_successIf="expr"``, ``_skipIf="expr"``,
     ``_while="expr"`` — see ``bteng.core.expression`` for the language.
-  - Every other attribute starting with ``_`` is reserved and rejected.
+  - ``_onSuccess="script"``, ``_onFailure="script"``, ``_post="script"``,
+    ``_onHalted="script"`` — assignments such as ``done := true; n += 1``,
+    compiled when the tree is loaded.
+  - Every other attribute starting with ``_`` is reserved and rejected
+    (``_autoremap`` is accepted on ``<SubTree>`` only).
+
+SubTree scoping (BehaviorTree.CPP's rule): a ``<SubTree>`` without a truthy
+``_autoremap`` is isolated — its unmapped keys are private to that instance.
+``_autoremap="true"`` lets unmapped keys reach the parent, for reads and
+writes.  ``attr="{key}"`` on the element connects one key to the parent in
+either mode; ``attr="literal"`` sets that key inside the subtree.
 
 Whether ``attr="{key}"`` becomes an *input* or an *output* port is resolved in
 this order:
@@ -70,8 +80,8 @@ import xml.etree.ElementTree as ET
 from typing import Any, Dict, List, Optional, Tuple
 
 from bteng.blackboard.blackboard import Blackboard
-from bteng.core.expression import ExpressionError, compile_expression
-from bteng.core.node import NodeConfig, PreCond, TreeNode
+from bteng.core.expression import ExpressionError, compile_expression, compile_script
+from bteng.core.node import NodeConfig, PostCond, PreCond, TreeNode
 from bteng.factory.factory import NodeFactory
 
 _LOG = logging.getLogger(__name__)
@@ -132,8 +142,12 @@ _META_ATTRS = {"name", "ID", "type"}
 # Attributes starting with "_" are reserved for pre/postconditions and never
 # become ports or params.
 _PRECOND_ATTRS = {c.value: c for c in PreCond}
-_POSTCOND_ATTRS = {"_onSuccess", "_onFailure", "_onHalted", "_post"}
+_POSTCOND_ATTRS = {c.value: c for c in PostCond}
+_CONDITION_ATTRS = ", ".join([*_PRECOND_ATTRS, *_POSTCOND_ATTRS])
 _AUTOREMAP_ATTR = "_autoremap"
+# Spellings of _autoremap that mean "true" — the same set BTEng Rust accepts.
+# Anything else, including an empty value, means false (an isolated subtree).
+_AUTOREMAP_TRUE = frozenset({"1", "true", "TRUE", "True", "yes", "on"})
 
 
 def _is_reserved(attr: str) -> bool:
@@ -436,31 +450,34 @@ class XMLTreeParser:
 
     @staticmethod
     def _apply_preconditions(node: TreeNode, el: ET.Element) -> None:
-        """Compile ``_failureIf``/``_successIf``/``_skipIf``/``_while`` onto *node*.
+        """Compile the ``_`` pre- and postcondition attributes onto *node*.
 
-        Runs at build time, so a malformed expression or an unknown ``_``
-        attribute fails the load with the element named, not a later tick.
+        Preconditions (``_failureIf``/``_successIf``/``_skipIf``/``_while``)
+        are expressions; postconditions (``_onSuccess``/``_onFailure``/
+        ``_post``/``_onHalted``) are scripts.  Both are compiled here, at build
+        time, so a malformed one or an unknown ``_`` attribute fails the load
+        with the element and attribute named, not a later tick.
         """
         for attr, val in el.attrib.items():
             if not attr.startswith("_"):
                 continue
             if attr == _AUTOREMAP_ATTR and el.tag == _SUBTREE_TAG:
                 continue  # read by _build_subtree
-            cond = _PRECOND_ATTRS.get(attr)
-            if cond is None:
-                if attr in _POSTCOND_ATTRS:
-                    raise ValueError(
-                        f"<{el.tag} {attr}=...>: postconditions are not supported yet "
-                        f"(supported: {', '.join(_PRECOND_ATTRS)})"
-                    )
+            where = f"<{el.tag}" + (f" name={el.get('name')!r}" if el.get("name") else "")
+            pre = _PRECOND_ATTRS.get(attr)
+            post = _POSTCOND_ATTRS.get(attr)
+            if pre is None and post is None:
                 raise ValueError(
-                    f"<{el.tag} {attr}=...>: unknown attribute; names starting with "
-                    f"'_' are reserved (supported: {', '.join(_PRECOND_ATTRS)})"
+                    f"{where} {attr}=...>: unknown attribute; names starting with "
+                    f"'_' are reserved (supported: {_CONDITION_ATTRS})"
                 )
             try:
-                node.set_precondition(cond, compile_expression(val))
+                if pre is not None:
+                    node.set_precondition(pre, compile_expression(val))
+                else:
+                    node.set_postcondition(post, compile_script(val))  # type: ignore[arg-type]
             except ExpressionError as exc:
-                raise ValueError(f"<{el.tag} {attr}={val!r}>: {exc}") from None
+                raise ValueError(f"{where} {attr}={val!r}>: {exc}") from None
 
     def _build_node_body(self, el: ET.Element, bb: Blackboard) -> TreeNode:
         tag = el.tag
@@ -548,18 +565,10 @@ class XMLTreeParser:
             cycle = " → ".join(self._building_stack) + f" → {subtree_id}"
             raise ValueError(f"Cyclic subtree reference detected: {cycle}")
 
-        # _autoremap="true" is BehaviorTree.CPP's way of saying "unmapped keys
-        # reach the parent".  That is what a BTEng child scope always does, so
-        # "true" (or leaving it out) changes nothing here.  "false" asks for an
-        # isolated subtree, which BTEng scoping does not provide: refuse it
-        # rather than quietly falling through anyway.
-        autoremap = el.get(_AUTOREMAP_ATTR)
-        if autoremap is not None and autoremap.strip().lower() != "true":
-            raise ValueError(
-                f"<SubTree ID={subtree_id!r} _autoremap={autoremap!r}>: isolated "
-                f"subtrees are not supported; unmapped keys always fall through to "
-                f"the parent blackboard (use \"true\" or leave it out)"
-            )
+        # BehaviorTree.CPP's rule: without a truthy _autoremap the subtree is
+        # isolated (unmapped keys are private to this instance); with it,
+        # unmapped keys fall through to the parent for reads and writes.
+        autoremap = el.get(_AUTOREMAP_ATTR) in _AUTOREMAP_TRUE
 
         # Build port remapping: attr="{key}" → remap local attr → parent key
         remapping: Dict[str, str] = {}
@@ -573,9 +582,13 @@ class XMLTreeParser:
             else:
                 static_vals[attr] = val
 
-        child_bb = Blackboard.create_child(parent_bb, remapping)
+        child_bb = Blackboard.create_subtree(
+            parent_bb, remapping, autoremap=autoremap, scope_name=subtree_id,
+        )
+        # A literal always sets the key inside the subtree, even with
+        # _autoremap (where a plain set() would land in the parent).
         for k, v in static_vals.items():
-            child_bb.set(k, v)
+            child_bb.set_local(k, v)
 
         tree_el = self._tree_roots[subtree_id]
         children = [c for c in tree_el if not self._is_whitespace(c)]
@@ -591,8 +604,9 @@ class XMLTreeParser:
         name = el.get("name", subtree_id)
         from bteng.nodes.subtree import SubTree
 
-        # The SubTree node itself lives in the *parent* scope: preconditions
-        # written on the <SubTree> element read the caller's blackboard.
+        # The SubTree node itself lives in the *parent* scope: pre- and
+        # postconditions written on the <SubTree> element use the caller's
+        # blackboard.
         return SubTree(name=name, child=subtree_root,
                        config=NodeConfig(blackboard=parent_bb))
 

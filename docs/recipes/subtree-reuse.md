@@ -46,9 +46,26 @@ Inside the `approach` subtree, all nodes read from `target`. Outside, the main t
 only sees `pickup_goal` and `dropoff_goal`. The subtree's internal keys cannot
 accidentally overwrite the parent blackboard.
 
+A `<SubTree>` without `_autoremap` is **isolated**: apart from the keys it remaps, it
+cannot see the parent's keys at all, and each instance's private keys are its own.
+Pass every input the subtree needs explicitly — that is what makes it reusable.
+
+> [!NOTE]
+> If a subtree should share the caller's whole blackboard instead, write
+> `<SubTree ID="approach" _autoremap="true"/>`: unmapped keys then fall through to the
+> parent for reads and writes. Before 0.4.0 BTEng read unmapped keys from the parent
+> even without `_autoremap`; see the [changelog](../changelog.md).
+
+To record what a subtree did without giving it access to the caller's keys, put a
+postcondition on the `<SubTree>` element — it runs in the caller's scope:
+
+```xml
+<SubTree ID="approach" target="{pickup_goal}" _onSuccess="picked := true"/>
+```
+
 ## Python equivalent
 
-The same remapping can be created manually in Python using child scopes:
+The same scopes can be created manually in Python:
 
 ```python
 from bteng import Blackboard
@@ -57,8 +74,8 @@ parent = Blackboard.create("mission")
 parent.set("pickup_goal",  (1.0, 0.0))
 parent.set("dropoff_goal", (5.0, 0.0))
 
-scope1 = parent.create_child_scope("approach_1", remapping={"target": "pickup_goal"})
-scope2 = parent.create_child_scope("approach_2", remapping={"target": "dropoff_goal"})
+scope1 = Blackboard.create_subtree(parent, {"target": "pickup_goal"})   # isolated
+scope2 = Blackboard.create_subtree(parent, {"target": "dropoff_goal"})
 
 print(scope1.get("target"))   # (1.0, 0.0)
 print(scope2.get("target"))   # (5.0, 0.0)

@@ -7,7 +7,7 @@ from typing import Any, Callable, Dict, List, Optional
 
 from bteng.core.node import (
     ControlNode, DecoratorNode, LeafNode, NodeConfig,
-    NodeStatus, NodeType, PortDefinition, PreCond, TreeNode,
+    NodeStatus, NodeType, PortDefinition, PostCond, PreCond, TreeNode,
 )
 from bteng.core.tree import Tree, TreeMetadata
 from bteng.blackboard.blackboard import Blackboard
@@ -149,6 +149,18 @@ class TreeBuilder:
         self._push_frame(n)
         return self
 
+    def rate_controller(self, hz: float = 1.0, name: str = "") -> "TreeBuilder":
+        """Open a RateController scope: tick the child at most *hz* times per second."""
+        from bteng.nodes.decorators.rate_controller import RateController
+        from bteng.nodes.leaf.action import FunctionAction
+        if not hz > 0:
+            raise ValueError(f"rate_controller(hz={hz!r}): expected a positive number")
+        placeholder = FunctionAction("__placeholder__", lambda _: NodeStatus.SUCCESS)
+        n = RateController(name or self._auto_name("RateController"), child=placeholder,
+                           config=self._make_config(), hz=hz)
+        self._push_frame(n)
+        return self
+
     def force_success(self, name: str = "") -> "TreeBuilder":
         from bteng.nodes.decorators.force_result import ForceSuccess
         from bteng.nodes.leaf.action import FunctionAction
@@ -259,6 +271,38 @@ class TreeBuilder:
         if self._last_node is None:
             raise RuntimeError(f"TreeBuilder: {cond.value} needs a node to apply to")
         self._last_node.set_precondition(cond, predicate)
+        return self
+
+    # ── Postconditions ────────────────────────────────────────────────────────
+
+    def on_success(self, script: Any) -> "TreeBuilder":
+        """``_onSuccess`` on the most recently added node: run when it succeeds."""
+        return self._postcondition(PostCond.ON_SUCCESS, script)
+
+    def on_failure(self, script: Any) -> "TreeBuilder":
+        """``_onFailure`` on the most recently added node: run when it fails."""
+        return self._postcondition(PostCond.ON_FAILURE, script)
+
+    def post(self, script: Any) -> "TreeBuilder":
+        """``_post`` on the most recently added node: run on SUCCESS or FAILURE,
+        after ``on_success``/``on_failure``."""
+        return self._postcondition(PostCond.POST, script)
+
+    def on_halted(self, script: Any) -> "TreeBuilder":
+        """``_onHalted`` on the most recently added node: run when it is halted
+        while RUNNING."""
+        return self._postcondition(PostCond.ON_HALTED, script)
+
+    def _postcondition(self, cond: PostCond, script: Any) -> "TreeBuilder":
+        """*script*: a script string (``"done := true; n += 1"``, compiled now)
+        or a callable receiving the node.
+
+        A script writes the node's blackboard, so give the builder one
+        (``TreeBuilder(blackboard=...)``); a callable works either way.
+        """
+        if self._last_node is None:
+            raise RuntimeError(f"TreeBuilder: {cond.value} needs a node to apply to")
+        self._last_node.set_postcondition(cond, script)
         return self
 
     # ── Scope close ───────────────────────────────────────────────────────────

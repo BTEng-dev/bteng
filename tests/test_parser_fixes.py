@@ -687,13 +687,13 @@ class TestAutoremap:
             '<BehaviorTree ID="main"><SubTree ID="sub"{attr}/></BehaviorTree>'
             '<BehaviorTree ID="sub"><Plain/></BehaviorTree></root>')
 
-    @pytest.mark.parametrize("attr", ['', ' _autoremap="true"', ' _autoremap="TRUE"'])
-    def test_true_or_absent_falls_through(self, factory, attr):
+    @pytest.mark.parametrize("attr", ['', ' _autoremap="true"', ' _autoremap="TRUE"',
+                                      ' _autoremap="false"', ' _autoremap="nonsense"'])
+    def test_any_value_is_accepted(self, factory, attr):
+        # 0.4.0: "false" (or anything not truthy) means an isolated subtree; it
+        # is no longer refused.  Isolation itself is tested in
+        # test_isolation_postconditions.py.
         assert _parse(factory, self._DOC.format(attr=attr)).execute_tick() == NodeStatus.SUCCESS
-
-    def test_false_is_refused_not_ignored(self, factory):
-        with pytest.raises(ValueError, match="isolated"):
-            _parse(factory, self._DOC.format(attr=' _autoremap="false"'))
 
     def test_autoremap_is_not_allowed_on_other_nodes(self, factory):
         with pytest.raises(ValueError, match="reserved"):

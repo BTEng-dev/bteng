@@ -62,6 +62,7 @@ New users: follow the start-here path in order. Each page builds on the previous
 | Reuse the same behavior with different inputs | [Subtree reuse](recipes/subtree-reuse.md) |
 | Define nodes in Python, load from XML | [XML tree from Python nodes](recipes/xml-tree-from-python-nodes.md) |
 | Skip a node, or end it early, from a blackboard condition | [Preconditions](reference/xml.md#preconditions) |
+| Write the blackboard when a node succeeds, fails or is halted | [Postconditions](reference/xml.md#postconditions) |
 
 ## Advanced — go deeper when you need to
 
@@ -102,6 +103,7 @@ New users: follow the start-here path in order. Each page builds on the previous
 | State sharing | Thread-safe blackboard with child scopes, remapping, and history |
 | Reactive behavior | `ReactiveSequenceNode` and `ReactiveFallbackNode` |
 | Preconditions | `_skipIf`, `_successIf`, `_failureIf`, `_while` and the `SKIPPED` status, as in BehaviorTree.CPP v4 |
+| Postconditions | `_onSuccess`, `_onFailure`, `_post`, `_onHalted` scripts (`done := true; n += 1`), as in BehaviorTree.CPP v4 |
 | Long-running work | `StatefulActionNode`, `AsyncActionNode`, cancellation token, thread pool |
 | Observability | Inspector, logger, execution tracer, optional ZMQ stream |
 | Testing | Mock nodes and `BehaviorTreeTest` |

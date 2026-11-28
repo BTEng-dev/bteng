@@ -17,11 +17,47 @@ uses node types BTEng has. Full table: [Converting old files](reference/xml.md#c
   stays in seconds.
 - `Parallel` attributes and ports: `success_threshold`/`failure_threshold` →
   `success_count`/`failure_count`. The `ParallelNode` constructor keeps its Python names.
-- `<SubTree _autoremap="true">` is accepted (it is what BTEng scoping always does);
-  `_autoremap="false"` is refused, since BTEng has no isolated subtrees.
 - **Old files are refused, not guessed at.** A `<BTEng>` root, `<Tree>`,
   `format_version`, or `<Retry>` fails the load with an error listing what to change —
   the old `duration="2.5"` meant seconds and would otherwise silently become 2.5 ms.
+
+### Isolated subtrees — **breaking**
+
+`<SubTree>` now follows BehaviorTree.CPP's (and BTEng Rust's) scoping rule. Details:
+[XML: SubTree](reference/xml.md#subtree).
+
+- **A `<SubTree>` without `_autoremap="true"` is isolated.** Its unmapped keys are
+  private to that instance: it no longer sees the caller's keys, and its writes do not
+  reach the caller. Two instances of the same subtree never share private keys.
+  `_autoremap="false"` is accepted and means the same (it used to be refused).
+- `_autoremap="true"` (also `1`, `TRUE`, `True`, `yes`, `on`) makes unmapped keys fall
+  through to the caller for reads **and writes**. Before, writes inside a subtree always
+  stayed in the subtree's scope; with `_autoremap="true"` they now land in the caller,
+  unless the key was set by a literal attribute.
+- Remaps (`key="{parent_key}"`) and literals (`key="value"`) work as before in both modes.
+- **To keep the old behaviour** — a subtree that reads caller keys it does not remap —
+  add `_autoremap="true"` to the `<SubTree>` element, or remap each key it needs
+  explicitly. Scopes from `create_child_scope()` and `parse_*_to_registry()` are not
+  `<SubTree>`s and are unchanged.
+- New Python API: `Blackboard.create_subtree(parent, remapping, autoremap=False)`,
+  `Blackboard.set_local()`, `Blackboard.mode`.
+
+### Postconditions
+
+BehaviorTree.CPP v4's postconditions, in XML on any element (`<SubTree>` included), as
+`TreeBuilder.on_success()` / `on_failure()` / `post()` / `on_halted()`, and as
+`TreeNode.set_postcondition(PostCond.X, ...)`. Details:
+[XML: Postconditions](reference/xml.md#postconditions).
+
+- `_onSuccess` / `_onFailure` run when the tick's result is SUCCESS / FAILURE — also when
+  `_successIf` / `_failureIf` decided it — then `_post` runs for either. `_onHalted` runs
+  when a RUNNING node is halted (by its parent, a `Timeout`, a reactive sibling, or
+  `_while`). Nothing runs on RUNNING or SKIPPED.
+- Scripts are assignments: `done := true; count += 1`, with `:=`, `=`, `+=`, `-=`,
+  `*=`, `/=` and the precondition expression language on the right
+  (`bteng.core.expression.compile_script`). A malformed script fails the load.
+- `=` or a compound operator on a missing key, or a failing operation, raises
+  `PostconditionError` at tick time, naming the node, attribute and key.
 
 ### Standard nodes (BehaviorTree.CPP v4)
 

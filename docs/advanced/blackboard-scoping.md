@@ -55,7 +55,8 @@ print(parent.get("goal"))         # "charger"
 
 ### Fall-through for unmapped keys
 
-Keys not in the remapping fall through from child to parent:
+In a scope made with `create_child_scope()`, keys not in the remapping fall through
+from child to parent:
 
 ```python
 parent.set("speed", 0.5)
@@ -79,12 +80,33 @@ parent.has("internal_flag")   # False — stayed in child scope
 | Read | Resolves to parent key | Falls through to parent |
 | Write | Forwarded to parent key | Stays local in child scope |
 
+This is the rule for scopes you create with `create_child_scope()` (and for the
+per-tree scopes `parse_*_to_registry()` makes). `<SubTree>` scopes use a different one,
+below.
+
 ---
 
 ## Usage in SubTree (XML)
 
-When the XML parser encounters a `<SubTree>` element, it automatically creates a child
-scope for that subtree. Port attributes on the `<SubTree>` element define the remapping:
+When the XML parser encounters a `<SubTree>` element, it creates a scope for that
+subtree instance with `Blackboard.create_subtree()`. Port attributes on the `<SubTree>`
+element define the remapping, and `_autoremap` decides what happens to every other key
+(BehaviorTree.CPP's rule, the same in BTEng Rust):
+
+| `<SubTree ...>` | Remapped key (`target="{goal}"`) | Literal (`speed="2.0"`) | Any other key |
+|---|---|---|---|
+| no `_autoremap` (or `"false"`) | reads and writes the parent's key | set inside the subtree | **isolated**: private to this instance; parent keys are not visible, writes stay inside |
+| `_autoremap="true"` | reads and writes the parent's key | set inside the subtree | falls through to the parent for reads **and** writes |
+
+> [!WARNING]
+> Changed in 0.4.0. Before, a `<SubTree>` always read unmapped keys from the parent.
+> A subtree that relies on parent keys it does not remap now needs
+> `_autoremap="true"`, or an explicit `key="{key}"` per key.
+
+Truthy spellings of `_autoremap` are `1`, `true`, `TRUE`, `True`, `yes`, `on`; anything
+else means isolated. Each instance has its own private keys, so two `<SubTree ID="x"/>`
+never share them. Pre- and postconditions written on the `<SubTree>` element itself use
+the **calling** tree's scope; those on nodes inside the subtree use the subtree's scope.
 
 ```xml
 <root BTEng_format="1.0" main_tree_to_execute="main">
@@ -106,9 +128,17 @@ scope for that subtree. Port attributes on the `<SubTree>` element define the re
 </root>
 ```
 
-The first `SubTree` creates a child scope with `{"target": "pickup_goal"}`. The second
+The first `SubTree` creates a scope with `{"target": "pickup_goal"}`. The second
 creates one with `{"target": "dropoff_goal"}`. Both run the same `approach` behavior
-but operate on different parent keys.
+but operate on different parent keys, and neither sees any other parent key.
+
+In Python the same scopes are:
+
+```python
+iso  = Blackboard.create_subtree(parent, {"target": "goal"})                  # isolated
+auto = Blackboard.create_subtree(parent, {"target": "goal"}, autoremap=True)  # falls through
+iso.set_local("speed", "2.0")   # what a literal attribute does: stays in this scope
+```
 
 ---
 

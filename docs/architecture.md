@@ -159,8 +159,10 @@ to their children directly.
 
 ## Blackboard Scoping
 
-Child scopes fall through to their parent for unknown keys. Subtrees get their own scope
-so internal keys don't pollute the parent namespace.
+Child scopes made with `create_child_scope()` fall through to their parent for unknown
+keys. Each XML `<SubTree>` instance gets its own scope from `Blackboard.create_subtree()`:
+isolated by default (unmapped keys are private), or falling through for reads and
+writes with `_autoremap="true"` — see [Blackboard scoping](advanced/blackboard-scoping.md#usage-in-subtree-xml).
 
 ```mermaid
 flowchart TB

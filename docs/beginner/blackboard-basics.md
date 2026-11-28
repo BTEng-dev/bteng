@@ -204,6 +204,11 @@ Rules:
 - Keys not in the remapping fall through from child to parent.
 - Non-remapped writes remain local to the child scope.
 
+> [!NOTE]
+> An XML `<SubTree>` is stricter: without `_autoremap="true"` it does **not** see the
+> parent's unmapped keys at all. See
+> [Blackboard scoping](../advanced/blackboard-scoping.md#usage-in-subtree-xml).
+
 See [Blackboard scoping](../advanced/blackboard-scoping.md) for the full details and
 subtree examples.
 

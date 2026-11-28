@@ -211,20 +211,25 @@ class ParallelNode(ControlNode):
         return result
 
     def halt(self) -> None:
-        if self._status == NodeStatus.RUNNING:
+        was_running = self._status == NodeStatus.RUNNING
+        if was_running:
             self._on_halt()
             # This override does not call super().halt(), so the inspector
             # notification has to happen here too or a halted Parallel stays in
             # running_nodes() forever.
             self._notify_halt()
-        self._halt_running_children()
+        from bteng.core.node import _finish_halt
+        error = None
+        try:
+            self._halt_running_children()
+        except Exception as exc:  # noqa: BLE001 - re-raised by _finish_halt
+            error = exc
         self._reset_children_status()
-        self._status = NodeStatus.IDLE
+        _finish_halt(self, was_running, error)
 
     def _halt_running_children(self) -> None:
-        for child in self._children:
-            if child.status == NodeStatus.RUNNING:
-                child.halt()
+        from bteng.core.node import halt_all
+        halt_all([c for c in self._children if c.status == NodeStatus.RUNNING])
 
     def _reset_children_status(self) -> None:
         """Reset completed (non-RUNNING) children — and their subtrees — to IDLE.

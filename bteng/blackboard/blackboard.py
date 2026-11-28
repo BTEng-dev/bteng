@@ -74,9 +74,10 @@ class Blackboard:
     Key design decisions:
 
     SCOPED HIERARCHY:
-        Child scopes fall through to their parent for unknown keys.
-        Subtrees get their own scope (via create_child_scope) so their internal
-        keys don't pollute the parent tree's namespace.
+        Child scopes made with create_child_scope() fall through to their
+        parent for unknown keys.  XML subtrees get their own scope (via
+        create_subtree, see "SUBTREE SCOPES") so their internal keys don't
+        pollute the parent tree's namespace.
 
     READS INHERIT, WRITES DO NOT (deliberate asymmetry):
         ``get()``/``has()`` fall through to the parent scope for any key that is
@@ -86,6 +87,15 @@ class Blackboard:
         parent keeps the old one.  This is intentional — a subtree must not be
         able to clobber its parent's namespace by accident — but it means that
         keys a subtree wants to write back must be declared in ``remapping``.
+
+    SUBTREE SCOPES (create_subtree):
+        The XML ``<SubTree>`` element uses BehaviorTree.CPP's rule instead of
+        the read-only inheritance above.  Without ``_autoremap`` the scope is
+        ISOLATED: unmapped keys are private — ``get()``/``has()`` do not fall
+        through and ``set()`` stays local.  With ``_autoremap="true"`` it is
+        AUTOREMAP: unmapped keys fall through for reads *and* writes (a write
+        lands in the parent unless the key is held locally, e.g. a literal set
+        with ``set_local()``).  Remapped keys reach the parent in every mode.
 
     PORT REMAPPING:
         ``set``/``get``/``has``/``remove``/``delete``/``entry`` honour
@@ -110,6 +120,12 @@ class Blackboard:
 
     MAX_HISTORY = 32
 
+    #: Fall-through modes for unmapped keys (see "SUBTREE SCOPES").
+    INHERIT   = "inherit"    # reads fall through, writes stay local (default)
+    ISOLATED  = "isolated"   # nothing falls through
+    AUTOREMAP = "autoremap"  # reads and writes fall through
+    _MODES = (INHERIT, ISOLATED, AUTOREMAP)
+
     _global_instances: Dict[str, "Blackboard"] = {}
     _global_lock = threading.Lock()
 
@@ -118,9 +134,13 @@ class Blackboard:
         scope_name: str = "root",
         parent: Optional["Blackboard"] = None,
         remapping: Optional[Dict[str, str]] = None,
+        mode: str = "inherit",
     ) -> None:
+        if mode not in self._MODES:
+            raise ValueError(f"Blackboard mode must be one of {self._MODES}, got {mode!r}")
         self._scope_name  = scope_name
         self._parent      = parent
+        self._mode        = mode
         self._remapping:  Dict[str, str]           = remapping or {}
         self._entries:    Dict[str, BlackboardEntry]  = {}
         self._schema:     Dict[str, PortSchema]    = {}
@@ -205,6 +225,38 @@ class Blackboard:
         """
         return Blackboard(scope_name=scope_name, parent=self, remapping=remapping)
 
+    @classmethod
+    def create_subtree(
+        cls,
+        parent: "Blackboard",
+        remapping: Optional[Dict[str, str]] = None,
+        autoremap: bool = False,
+        scope_name: str = "subtree",
+    ) -> "Blackboard":
+        """Create the scope for one ``<SubTree>`` instance (BehaviorTree.CPP rule).
+
+        Remapped keys always read and write the parent's key.  Every other key
+        is private to this scope (ISOLATED) unless *autoremap* is true, in
+        which case it falls through to the parent for reads and writes
+        (AUTOREMAP).  Use ``set_local()`` for values that must stay in this
+        scope either way, such as literal attributes.
+        """
+        mode = cls.AUTOREMAP if autoremap else cls.ISOLATED
+        return cls(scope_name=scope_name, parent=parent, remapping=remapping, mode=mode)
+
+    @property
+    def mode(self) -> str:
+        """How unmapped keys reach the parent: INHERIT, ISOLATED or AUTOREMAP."""
+        return self._mode
+
+    def _falls_through(self, key: str) -> bool:
+        """True when an unmapped *key* is not held here and resolves in the parent."""
+        return (
+            self._parent is not None
+            and self._mode != self.ISOLATED
+            and not (key in self._entries and self._entries[key].has_value())
+        )
+
     # ── Core read/write ───────────────────────────────────────────────────────
 
     def set(self, key: str, value: Any, writer: str = "") -> None:
@@ -218,7 +270,19 @@ class Blackboard:
             if actual_key is not None and self._parent is not None:
                 self._parent.set(actual_key, value, writer=writer)
                 return
+            if self._mode == self.AUTOREMAP and self._falls_through(key):
+                self._parent.set(key, value, writer=writer)  # type: ignore[union-attr]
+                return
+        self.set_local(key, value, writer=writer)
 
+    def set_local(self, key: str, value: Any, writer: str = "") -> None:
+        """Write *key* into this scope itself, ignoring remapping and autoremap.
+
+        ``set()`` is what nodes use; this is for values that must live in this
+        scope regardless of mode — the XML parser stores a ``<SubTree>``'s
+        literal attributes with it.
+        """
+        with self._lock:
             entry = self._entries.setdefault(key, BlackboardEntry())
 
             # Archive current value into history before overwriting
@@ -280,8 +344,9 @@ class Blackboard:
                 return self._parent.get(actual_key, default)
             if key in self._entries and self._entries[key].has_value():
                 return self._entries[key].value
-            # Fall through to parent for unknown keys (subtree → parent lookup)
-            if self._parent is not None:
+            # Fall through to parent for unknown keys (subtree → parent lookup),
+            # unless this is an isolated subtree scope.
+            if self._parent is not None and self._mode != self.ISOLATED:
                 return self._parent.get(key, default)
             return default
 
@@ -296,7 +361,7 @@ class Blackboard:
                 return self._parent.has(actual_key)
             if key in self._entries and self._entries[key].has_value():
                 return True
-            if self._parent is not None:
+            if self._parent is not None and self._mode != self.ISOLATED:
                 return self._parent.has(key)
             return False
 
@@ -312,6 +377,9 @@ class Blackboard:
             actual_key = self._remapping.get(key)
             if actual_key is not None and self._parent is not None:
                 self._parent.remove(actual_key)
+                return
+            if self._mode == self.AUTOREMAP and self._falls_through(key):
+                self._parent.remove(key)  # type: ignore[union-attr]
                 return
             self._entries.pop(key, None)
 
@@ -348,6 +416,8 @@ class Blackboard:
             actual_key = self._remapping.get(key)
             if actual_key is not None and self._parent is not None:
                 return self._parent.entry(actual_key)
+            if self._mode == self.AUTOREMAP and self._falls_through(key):
+                return self._parent.entry(key)  # type: ignore[union-attr]
             e = self._entries.get(key)
             if e is None:
                 return None

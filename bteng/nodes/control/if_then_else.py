@@ -24,8 +24,8 @@ class _Branching(ControlNode):
             )
 
     def _halt_from(self, first: int) -> None:
-        for child in self._children[first:]:
-            child.halt()
+        from bteng.core.node import halt_all
+        halt_all(self._children[first:])
 
     def _on_halt(self) -> None:
         self._branch = _UNDECIDED

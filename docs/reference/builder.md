@@ -58,7 +58,7 @@ tree = (
 ```python
 .inverter("name")
 .retry(max_attempts=3)
-.timeout(duration=5.0)
+.timeout(msec=5000)         # milliseconds, like XML
 .rate_controller(hz=10.0)
 .force_success()
 .force_failure()
@@ -104,6 +104,21 @@ or a callable that receives the node:
 An expression reads the node's blackboard, so construct the builder with one
 (`TreeBuilder(blackboard=bb)`). See [Nodes: Preconditions](nodes.md#preconditions).
 
+## Postconditions
+
+`.on_success()`, `.on_failure()`, `.post()` and `.on_halted()` attach a postcondition
+(`_onSuccess`, `_onFailure`, `_post`, `_onHalted`) to the most recently added node. Each
+takes a script string — compiled immediately, so a bad one raises `ExpressionError`
+here — or a callable that receives the node:
+
+```python
+.action("Dock", dock).on_success("state := 'DOCKED'; tries = 0").on_failure("tries += 1")
+.action("Work", work).on_halted(lambda n: log.warning("%s halted", n.name))
+```
+
+A script writes the node's blackboard, so construct the builder with one. See
+[XML: Postconditions](xml.md#postconditions) for when each runs and the script language.
+
 ---
 
 ## Full method reference
@@ -118,7 +133,7 @@ An expression reads the node's blackboard, so construct the builder with one
 | `reactive_fallback(name)` | Open a ReactiveFallbackNode scope |
 | `inverter(name)` | Open an Inverter scope |
 | `retry(max_attempts)` | Open a Retry scope |
-| `timeout(duration)` | Open a Timeout scope |
+| `timeout(msec)` | Open a Timeout scope; `msec` is milliseconds (default 1000) |
 | `rate_controller(hz)` | Open a RateController scope |
 | `force_success()` | Open a ForceSuccess scope |
 | `force_failure()` | Open a ForceFailure scope |
@@ -131,6 +146,10 @@ An expression reads the node's blackboard, so construct the builder with one
 | `success_if(pred)` | `_successIf` on the last node: SUCCESS without ticking when true |
 | `failure_if(pred)` | `_failureIf` on the last node: FAILURE without ticking when true |
 | `while_true(pred)` | `_while` on the last node: SKIPPED (halting it if RUNNING) when false |
+| `on_success(script)` | `_onSuccess` on the last node: runs when it returns SUCCESS |
+| `on_failure(script)` | `_onFailure` on the last node: runs when it returns FAILURE |
+| `post(script)` | `_post` on the last node: runs on SUCCESS or FAILURE, after the two above |
+| `on_halted(script)` | `_onHalted` on the last node: runs when it is halted while RUNNING |
 | `end()` | Close the current scope |
 | `build()` | Finalize and return `Tree` |
 

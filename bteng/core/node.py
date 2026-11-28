@@ -45,8 +45,38 @@ class PreconditionError(RuntimeError):
     """A precondition could not be evaluated (missing key, type error, ...)."""
 
 
+class PostCond(Enum):
+    """The four postconditions.  The value is the XML attribute name.
+
+    ON_SUCCESS / ON_FAILURE run when the node's result for a tick is SUCCESS /
+    FAILURE, then POST runs for either.  ON_HALTED runs when a RUNNING node is
+    halted.  Nothing runs for RUNNING or SKIPPED.
+    """
+    ON_SUCCESS = "_onSuccess"
+    ON_FAILURE = "_onFailure"
+    POST       = "_post"
+    ON_HALTED  = "_onHalted"
+
+
+class PostconditionError(RuntimeError):
+    """A postcondition script failed when it ran (missing key, type error, ...).
+
+    ``node`` is the node's name, ``attr`` the attribute (``"_onSuccess"``, ...)
+    and ``key`` the blackboard key the failing statement assigns to (empty for
+    a callable postcondition).
+    """
+
+    def __init__(self, message: str, node: str = "", attr: str = "", key: str = "") -> None:
+        super().__init__(message)
+        self.node = node
+        self.attr = attr
+        self.key = key
+
+
 # A precondition predicate receives the node and returns truthy/falsy.
 Predicate = Callable[["TreeNode"], Any]
+# A postcondition action receives the node; its return value is ignored.
+PostAction = Callable[["TreeNode"], Any]
 
 
 class NodeType(Enum):
@@ -153,6 +183,7 @@ class NodeConfig:
     params:       Dict[str, Any] = field(default_factory=dict)   # port → static value
     node_id:      int = 0          # numeric ID assigned by TreeBuilder/XMLParser
     preconditions: Dict[PreCond, Predicate] = field(default_factory=dict)
+    postconditions: Dict[PostCond, PostAction] = field(default_factory=dict)
 
 
 # ── TreeNode ──────────────────────────────────────────────────────────────────
@@ -182,7 +213,9 @@ class TreeNode(ABC):
         """Primary tick entry point. Checks preconditions, records timing, delegates to tick().
 
         Preconditions (see set_precondition) are checked first; when one decides
-        the result, tick() is not called at all.
+        the result, tick() is not called at all.  Postconditions (see
+        set_postcondition) run once the result is decided — including a result
+        a precondition decided — and before it is returned to the parent.
 
         Raises TypeError if tick() did not return one of RUNNING / SUCCESS /
         FAILURE (control nodes and decorators may also return SKIPPED, to pass
@@ -212,6 +245,9 @@ class TreeNode(ABC):
                     f"{type(self).__name__}.tick() returned {new_status!r}, expected NodeStatus"
                 )
         self._status = new_status
+        if self._config.postconditions and new_status in _POST_ORDER:
+            for cond in _POST_ORDER[new_status]:
+                self._run_postcondition(cond)
 
         # Update per-node metrics
         self._last_tick_duration = time.monotonic() - t0
@@ -317,16 +353,80 @@ class TreeNode(ABC):
                 f"{_describe(fn)!r} failed: {exc}"
             ) from exc
 
+    # ── Postconditions ───────────────────────────────────────────────────────
+
+    def set_postcondition(
+        self, cond: PostCond, script: Union[str, PostAction, None],
+    ) -> None:
+        """Attach (or, with None, remove) a postcondition.
+
+        *script* is either a script string, compiled now so a bad one fails
+        here rather than on a tick (see bteng.core.expression.compile_script),
+        or a callable that receives this node::
+
+            node.set_postcondition(PostCond.ON_SUCCESS, "done := true; tries = 0")
+            node.set_postcondition(PostCond.ON_HALTED, lambda n: log("halted"))
+
+        A script string raises ExpressionError when it does not compile.  When
+        it runs, a failing statement (``=`` on a missing key, ``'a' - 1``, ...)
+        raises PostconditionError.
+        """
+        if not isinstance(cond, PostCond):
+            raise TypeError(f"expected a PostCond, got {cond!r}")
+        if script is None:
+            self._config.postconditions.pop(cond, None)
+            return
+        if isinstance(script, str):
+            from bteng.core.expression import compile_script
+            script = compile_script(script)
+        elif not callable(script):
+            raise TypeError(
+                f"postcondition must be a script string or a callable, got {script!r}"
+            )
+        self._config.postconditions[cond] = script
+
+    @property
+    def postconditions(self) -> Dict[PostCond, PostAction]:
+        """The attached postconditions (a copy)."""
+        return dict(self._config.postconditions)
+
+    def _run_postcondition(self, cond: PostCond) -> None:
+        fn = self._config.postconditions.get(cond)
+        if fn is None:
+            return
+        try:
+            fn(self)
+        except Exception as exc:
+            key = getattr(exc, "key", "") or ""
+            where = f" (key {key!r})" if key else ""
+            raise PostconditionError(
+                f"{type(self).__name__} {self.name!r}: {cond.value}="
+                f"{_describe(fn)!r} failed{where}: {exc}",
+                node=self.name, attr=cond.value, key=key,
+            ) from exc
+
+    def _post_halt(self, was_running: bool) -> None:
+        """Run ``_onHalted`` after a halt.  Call last from every halt() override.
+
+        Only fires when the node *was* RUNNING (pass the status from before the
+        halt), and after the node's children have been halted — the same order
+        as BehaviorTree.CPP's haltNode().
+        """
+        if was_running and PostCond.ON_HALTED in self._config.postconditions:
+            self._run_postcondition(PostCond.ON_HALTED)
+
     @abstractmethod
     def tick(self) -> NodeStatus:
         """Core node logic. Control nodes call child.execute_tick() from here."""
 
     def halt(self) -> None:
         """Stop this node. Resets status to IDLE."""
-        if self._status == NodeStatus.RUNNING:
+        was_running = self._status == NodeStatus.RUNNING
+        if was_running:
             self._on_halt()
             self._notify_halt()
         self._status = NodeStatus.IDLE
+        self._post_halt(was_running)
 
     def _notify_halt(self, reason: str = "halted") -> None:
         """Tell the inspector this node stopped running outside of a tick.
@@ -335,7 +435,8 @@ class TreeNode(ABC):
         this, a node halted by a Timeout or a reactive sibling stays in
         Inspector.running_nodes()/active_path() forever and live views show a
         stale active node.  Call from every halt() override, only when the node
-        was actually RUNNING.
+        was actually RUNNING.  An override must also end with
+        ``self._post_halt(was_running)`` so ``_onHalted`` fires.
         """
         if self._inspector is not None:
             self._inspector.on_node_halt(self.uid, self.name, reason)
@@ -494,12 +595,48 @@ class TreeNode(ABC):
         return f"{type(self).__name__}(name={self.name!r}, status={self._status.value})"
 
 
+# Which postconditions run for a tick result, in order.
+_POST_ORDER = {
+    NodeStatus.SUCCESS: (PostCond.ON_SUCCESS, PostCond.POST),
+    NodeStatus.FAILURE: (PostCond.ON_FAILURE, PostCond.POST),
+}
+
+
 def _describe(fn: Predicate) -> str:
     """Human-readable form of a predicate: its source text, else its name."""
     source = getattr(fn, "source", None)
     if isinstance(source, str):
         return source
     return getattr(fn, "__name__", repr(fn))
+
+
+def halt_all(nodes) -> None:
+    """Halt every node in *nodes*, even if one of them raises; then re-raise.
+
+    Halting is cleanup.  An ``_onHalted`` script that fails on one child must
+    not leave its siblings RUNNING, so every node is halted first and the
+    first error is raised afterwards — reported, never swallowed.
+    """
+    first: Optional[BaseException] = None
+    for node in nodes:
+        try:
+            node.halt()
+        except Exception as exc:  # noqa: BLE001 - re-raised below
+            if first is None:
+                first = exc
+    if first is not None:
+        raise first
+
+
+def _finish_halt(node: "TreeNode", was_running: bool, error: Optional[BaseException]) -> None:
+    """Reset *node* to IDLE and run its ``_onHalted``, even after a child's halt failed."""
+    node._status = NodeStatus.IDLE
+    try:
+        node._post_halt(was_running)
+    except Exception as exc:  # noqa: BLE001 - re-raised below
+        error = error or exc
+    if error is not None:
+        raise error
 
 
 # ── Intermediate base classes ─────────────────────────────────────────────────
@@ -519,15 +656,19 @@ class ControlNode(TreeNode):
         self._children: List[TreeNode] = list(children)
 
     def halt(self) -> None:
-        if self._status == NodeStatus.RUNNING:
+        was_running = self._status == NodeStatus.RUNNING
+        if was_running:
             self._on_halt()
             self._notify_halt()
-        self._halt_children()
-        self._status = NodeStatus.IDLE
+        error: Optional[BaseException] = None
+        try:
+            self._halt_children()
+        except Exception as exc:  # noqa: BLE001 - re-raised by _finish_halt
+            error = exc
+        _finish_halt(self, was_running, error)
 
     def _halt_children(self) -> None:
-        for child in self._children:
-            child.halt()
+        halt_all(self._children)
 
     def get_children(self) -> List[TreeNode]:
         return self._children
@@ -574,11 +715,16 @@ class DecoratorNode(TreeNode):
         self._child: TreeNode = child
 
     def halt(self) -> None:
-        if self._status == NodeStatus.RUNNING:
+        was_running = self._status == NodeStatus.RUNNING
+        if was_running:
             self._on_halt()
             self._notify_halt()
-        self._child.halt()
-        self._status = NodeStatus.IDLE
+        error: Optional[BaseException] = None
+        try:
+            self._child.halt()
+        except Exception as exc:  # noqa: BLE001 - re-raised by _finish_halt
+            error = exc
+        _finish_halt(self, was_running, error)
 
     def get_children(self) -> List[TreeNode]:
         """Return the single child, freshly wrapped.

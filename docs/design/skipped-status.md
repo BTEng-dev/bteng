@@ -190,3 +190,7 @@ XML tree, a starting blackboard, and the expected status per tick:
 
 Postconditions (`_onSuccess`, `_onFailure`, `_onHalted`, `_post`) and a `Script` node.
 Both need assignment in the expression language and can come later.
+
+> [!NOTE]
+> Postconditions arrived in 0.4.0 — see [XML: Postconditions](../reference/xml.md#postconditions).
+> A `Script` node is still not provided.

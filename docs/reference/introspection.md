@@ -107,8 +107,28 @@ executor.set_tracer(tracer)
 executor.tick_until_result()
 
 tracer.print_summary()         # human-readable summary
-tracer.export_json("run.json") # full JSON log
+json_text = tracer.export_json()  # full trace as a JSON string
 events = tracer.events()       # List[TransitionEvent]
+```
+
+### Frame export and replay
+
+The per-tick frames can be exported, reloaded later, and stepped through one at a time:
+
+```python
+# Full trace, every frame
+with open("trace.json", "w") as f:
+    f.write(tracer.export_json())
+
+# Compact replay format (smaller file)
+with open("replay.json", "w") as f:
+    f.write(tracer.export_replay())
+
+# Load and inspect a previously recorded run
+tracer2 = ExecutionTracer()
+tracer2.load_replay(open("replay.json").read())
+frame = tracer2.replay_frame(0)
+print(frame.tick_index, frame.blackboard_snapshot)
 ```
 
 With `BehaviorTreeEngine` (legacy):
@@ -125,7 +145,7 @@ tracer.save("run.json")
 ## ZmqPublisher
 
 Stream inspector events to external dashboards or monitoring tools via ZMQ PUB socket.
-Requires `pip install bteng[zmq]`.
+Requires `pip install "bteng[zmq]"`.
 
 ```python
 from bteng.introspection import Inspector, ZmqPublisher

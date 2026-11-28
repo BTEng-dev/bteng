@@ -58,6 +58,12 @@ pip install "bteng[zmq]"
 Without this extra, `ZmqPublisher` raises `ImportError` on import. All other BTEng
 features work without ZMQ.
 
+### Development tools
+
+```bash
+pip install "bteng[dev]"   # pytest, build, twine
+```
+
 ---
 
 ## Development install (from source)

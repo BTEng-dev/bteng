@@ -88,6 +88,7 @@ New users: follow the start-here path in order. Each page builds on the previous
 | CancellationToken, ThreadPool | [Concurrency](reference/concurrency.md) |
 | NodeFactory, plugins | [Factory & Plugins](reference/factory.md) |
 | MockActionNode, BehaviorTreeTest | [Testing](reference/testing.md) |
+| `bteng run`, `bteng licenses` | [Command line](reference/cli.md) |
 
 ---
 

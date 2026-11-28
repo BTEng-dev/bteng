@@ -352,6 +352,28 @@ defaults come from `InputPort(default=...)` declared in `provided_ports()`.
 
 ---
 
+## Loading from Python
+
+`XMLTreeParser.parse_file()` reads a file and returns the root node of the tree;
+`parse_string()` does the same for XML held in a string. Both take an optional `tree_id`
+(default: `main_tree_to_execute`, else the first `<BehaviorTree>`) and the `blackboard`
+that `{key}` references resolve against.
+
+```python
+from bteng import XMLTreeParser, Blackboard
+
+bb = Blackboard.create("demo")
+bb.set("target_goal", "dock_station")
+
+parser = XMLTreeParser()
+root   = parser.parse_file("mission.xml", blackboard=bb)
+```
+
+Node types used in the file must be registered first (`@register_node()`); see
+[XML tree from Python nodes](../recipes/xml-tree-from-python-nodes.md).
+
+---
+
 ## Converting old files
 
 Files written before format 1.0 (`<BTEng>` root) are **rejected** with an error that lists

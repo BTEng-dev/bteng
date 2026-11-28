@@ -12,13 +12,20 @@ A behavior tree is a directed tree of nodes. On each **tick**, the tree is trave
 from the root downward. Each node reports a status to its parent, and control flows up
 the tree based on those statuses.
 
-Every node returns exactly one of three statuses:
+Every node returns one of three statuses on a normal tick:
 
 | Status | Meaning |
 |--------|---------|
 | `SUCCESS` | The node completed successfully |
 | `FAILURE` | The node failed or its condition was false |
 | `RUNNING` | The node is still working; tick it again next frame |
+
+Two more values complete `NodeStatus`:
+
+| Status | Meaning |
+|--------|---------|
+| `SKIPPED` | A precondition (`_skipIf`, `_while`) stopped the node; parents pass over it. Only trees that use [preconditions](#preconditions-and-skipped) produce it |
+| `IDLE` | The node is inactive or has been halted |
 
 `RUNNING` is what makes behavior trees different from decision trees. A node can span
 many ticks — for example, a navigation action that takes several seconds to complete

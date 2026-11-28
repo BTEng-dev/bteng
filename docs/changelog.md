@@ -78,6 +78,8 @@ file means the same thing in both engines. Semantics are BTEng Rust's.
 
 ### Fixes
 
+- `_description` and `_uid` (editor metadata from Groot2/BTViz) are accepted on any element
+  and ignored, as in BTEng Rust; they were refused as unknown `_` attributes.
 - `Sleep` and `SetBlackboard` pass `TreeExecutor.set_tree()` validation with either
   spelling (`msec`/`duration`, `output_key`/`key`). Ports can now be declared
   `InputPort(..., required=False)`, and a node can list `port_alternatives()` — groups

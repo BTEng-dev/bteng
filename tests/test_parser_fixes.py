@@ -698,3 +698,21 @@ class TestAutoremap:
     def test_autoremap_is_not_allowed_on_other_nodes(self, factory):
         with pytest.raises(ValueError, match="reserved"):
             _parse(factory, _tree('<Plain _autoremap="true"/>'))
+
+
+class TestMetadataAttributes:
+    """_description and _uid are editor metadata (Groot2, BTViz), accepted like BTEng Rust."""
+
+    @pytest.mark.parametrize("body", [
+        '<Plain _description="greets the operator"/>',
+        '<Sequence _description="main loop" _uid="7"><Plain _uid="8"/></Sequence>',
+        '<Timeout duration="100" _description="deadline"><Plain/></Timeout>',
+    ])
+    def test_accepted_and_not_ports(self, factory, body):
+        root = _parse(factory, _tree(body))
+        assert "_description" not in root.config.params
+        assert "_uid" not in root.config.params
+
+    def test_other_underscore_attributes_still_fail(self, factory):
+        with pytest.raises(ValueError):
+            _parse(factory, _tree('<Plain _descripton="typo"/>'))

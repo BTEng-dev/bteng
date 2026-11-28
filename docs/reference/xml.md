@@ -354,7 +354,8 @@ escape `<`, `>` and `&` inside an XML attribute: `&lt;`, `&gt;`, `&amp;`.
 
 Errors are reported early where possible: a malformed or forbidden expression and an
 unknown attribute starting with `_` (all such names are reserved) fail when the file is
-parsed.
+parsed. Two editor metadata attributes are accepted on any element and ignored, as in
+BTEng Rust: `_description` (a note written by Groot2 or BTViz) and `_uid`.
 
 A `<SubTree>`'s preconditions read the **calling** tree's blackboard, not the
 subtree's own scope.

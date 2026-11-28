@@ -145,6 +145,9 @@ _PRECOND_ATTRS = {c.value: c for c in PreCond}
 _POSTCOND_ATTRS = {c.value: c for c in PostCond}
 _CONDITION_ATTRS = ", ".join([*_PRECOND_ATTRS, *_POSTCOND_ATTRS])
 _AUTOREMAP_ATTR = "_autoremap"
+# Metadata attributes editors write (Groot2, BTViz): accepted on any element and
+# ignored, as BTEng Rust does.  _description is a human note; _uid is an editor id.
+_METADATA_ATTRS = {"_description", "_uid"}
 # Spellings of _autoremap that mean "true" — the same set BTEng Rust accepts.
 # Anything else, including an empty value, means false (an isolated subtree).
 _AUTOREMAP_TRUE = frozenset({"1", "true", "TRUE", "True", "yes", "on"})
@@ -463,6 +466,8 @@ class XMLTreeParser:
                 continue
             if attr == _AUTOREMAP_ATTR and el.tag == _SUBTREE_TAG:
                 continue  # read by _build_subtree
+            if attr in _METADATA_ATTRS:
+                continue
             where = f"<{el.tag}" + (f" name={el.get('name')!r}" if el.get("name") else "")
             pre = _PRECOND_ATTRS.get(attr)
             post = _POSTCOND_ATTRS.get(attr)

@@ -113,6 +113,16 @@ class PortDefinition:
     description: str = ""
     default:     Any = None
     type_hint:   Optional[type] = None  # optional Python type annotation
+    #: None (the default) keeps the classic rule: an input port without a
+    #: default is required.  False marks it optional even without a default —
+    #: for synonym pairs such as Sleep's msec/duration, where a seeded default
+    #: would make "both given" undetectable.  See TreeNode.port_alternatives().
+    required:    Optional[bool] = None
+
+    def is_required(self) -> bool:
+        if self.required is not None:
+            return self.required and self.is_input()
+        return self.is_input() and self.default is None
 
     def is_input(self) -> bool:
         return self.direction in (PortDirection.INPUT, PortDirection.INOUT)
@@ -126,10 +136,12 @@ def InputPort(
     description: str = "",
     default: Any = None,
     type_hint: Optional[type] = None,
+    required: Optional[bool] = None,
 ) -> PortDefinition:
     return PortDefinition(
         name=name, direction=PortDirection.INPUT,
         description=description, default=default, type_hint=type_hint,
+        required=required,
     )
 
 
@@ -554,6 +566,16 @@ class TreeNode(ABC):
         """Declare what ports this node reads/writes.
 
         Used by NodeFactory manifests, XML validators, and IDE tooling.
+        """
+        return []
+
+    @classmethod
+    def port_alternatives(cls) -> List[tuple]:
+        """Groups of input ports of which exactly one must be given.
+
+        For synonyms such as SetBlackboard's ``output_key`` / ``key``: declare
+        both with ``required=False`` and return ``[("output_key", "key")]``.
+        validate_node() then reports neither-given and both-given.
         """
         return []
 

@@ -38,8 +38,9 @@ class Sleep(ActionNode):
         # No declared defaults: a seeded default would make "both given"
         # undetectable.  Absent means 0 ms.
         return [
-            InputPort("msec", "Milliseconds to stay RUNNING"),
-            InputPort("duration", "Synonym of msec (BTEng name), milliseconds"),
+            InputPort("msec", "Milliseconds to stay RUNNING", required=False),
+            InputPort("duration", "Synonym of msec (BTEng name), milliseconds",
+                      required=False),
         ]
 
     def _given(self) -> List[str]:

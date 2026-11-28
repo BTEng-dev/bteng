@@ -43,10 +43,15 @@ class SetBlackboard(ActionNode):
     @classmethod
     def provided_ports(cls) -> List[PortDefinition]:
         return [
-            InputPort("output_key", "Blackboard key to write (BehaviorTree.CPP name)"),
-            InputPort("key",   "Blackboard key to write"),
+            InputPort("output_key", "Blackboard key to write (BehaviorTree.CPP name)",
+                      required=False),
+            InputPort("key",   "Blackboard key to write", required=False),
             InputPort("value", "Value to write"),
         ]
+
+    @classmethod
+    def port_alternatives(cls) -> List[tuple]:
+        return [("output_key", "key")]
 
     def tick(self) -> NodeStatus:
         key = self.get_input("output_key")

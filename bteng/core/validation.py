@@ -80,13 +80,25 @@ def validate_node(node: "TreeNode") -> List[PortValidationError]:
                 "mapped as output but not declared in provided_ports()",
             ))
 
+    def _given(name: str) -> bool:
+        return name in cfg.input_ports or name in cfg.params
+
     for p in ports:
-        if p.is_input() and p.default is None:
-            if p.name not in cfg.input_ports and p.name not in cfg.params:
-                errors.append(_err(
-                    p.name,
-                    "required input port has no blackboard mapping or static value",
-                ))
+        if p.is_required() and not _given(p.name):
+            errors.append(_err(
+                p.name,
+                "required input port has no blackboard mapping or static value",
+            ))
+
+    alternatives = getattr(node, "port_alternatives", None)
+    for group in (alternatives() if callable(alternatives) else []):
+        given = [name for name in group if _given(name)]
+        if len(given) != 1:
+            errors.append(_err(
+                group[0],
+                f"give exactly one of {', '.join(group)} "
+                f"({'none' if not given else ', '.join(given)} given)",
+            ))
 
     return errors
 

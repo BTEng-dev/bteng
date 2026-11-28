@@ -387,3 +387,44 @@ class TestBuiltinsAreRegistered:
         with caplog.at_level("WARNING"):
             f.register(SetBlackboard, "SetBlackboard")
         assert "overwritten" not in caplog.text
+
+
+# ── Every standard node passes the executor's port validation ────────────────
+# The tests above build trees straight from the parser, which skips
+# Tree.validate(); a defaultless synonym port then looked required and
+# TreeExecutor.set_tree() rejected <Sleep msec>, <SetBlackboard output_key>, ...
+
+
+@pytest.mark.parametrize("body", [
+    '<Sleep msec="5"/>', '<Sleep duration="5"/>', "<Sleep/>",
+    '<SetBlackboard output_key="a" value="1"/>', '<SetBlackboard key="a" value="1"/>',
+    '<Sequence><SetBlackboard key="a" value="1"/><CheckBlackboard key="a"/></Sequence>',
+    "<AlwaysSuccess/>", "<AlwaysFailure/>",
+    "<SequenceWithMemory><AlwaysSuccess/></SequenceWithMemory>",
+    "<IfThenElse><AlwaysSuccess/><AlwaysSuccess/><AlwaysFailure/></IfThenElse>",
+    "<WhileDoElse><AlwaysFailure/><AlwaysFailure/><AlwaysSuccess/></WhileDoElse>",
+    '<Repeat num_cycles="2"><AlwaysSuccess/></Repeat>', "<Repeat><AlwaysSuccess/></Repeat>",
+    "<KeepRunningUntilFailure><AlwaysFailure/></KeepRunningUntilFailure>",
+    "<RunOnce><AlwaysSuccess/></RunOnce>", '<RunOnce then_skip="false"><AlwaysSuccess/></RunOnce>',
+    '<Delay delay_msec="1"><AlwaysSuccess/></Delay>', "<Delay><AlwaysSuccess/></Delay>",
+    '<Timeout msec="50"><AlwaysSuccess/></Timeout>', '<Timeout duration="50"><AlwaysSuccess/></Timeout>',
+    '<RetryNode num_attempts="2"><AlwaysSuccess/></RetryNode>',
+])
+def test_runs_through_the_executor(body):
+    from bteng import TreeExecutor
+    from bteng.core.tree import Tree, TreeMetadata
+
+    root = XMLTreeParser(factory=NodeFactory()).parse_string(doc(body), blackboard=Blackboard.create(f"exec_{abs(hash(body))}"))
+    executor = TreeExecutor()
+    executor.set_tree(Tree(TreeMetadata(id="m"), root))  # runs validate_tree
+    assert executor.tick_until_result(max_ticks=200) in (S, F)
+
+
+@pytest.mark.parametrize("params, given", [({"value": "1"}, "none"), ({"value": "1", "key": "a", "output_key": "a"}, "key")])
+def test_set_blackboard_needs_exactly_one_key_port(params, given):
+    from bteng.core.validation import validate_node
+    from bteng.nodes.leaf.builtins import SetBlackboard
+
+    errors = validate_node(SetBlackboard("s", NodeConfig(params=params)))
+    assert len(errors) == 1 and "exactly one of output_key, key" in errors[0].message
+    assert given in errors[0].message

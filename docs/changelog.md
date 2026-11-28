@@ -78,6 +78,11 @@ file means the same thing in both engines. Semantics are BTEng Rust's.
 
 ### Fixes
 
+- `Sleep` and `SetBlackboard` pass `TreeExecutor.set_tree()` validation with either
+  spelling (`msec`/`duration`, `output_key`/`key`). Ports can now be declared
+  `InputPort(..., required=False)`, and a node can list `port_alternatives()` — groups
+  of which exactly one must be given, so `SetBlackboard` without a key (or with both)
+  is still reported.
 - **Unknown attributes on built-in nodes are errors.** They used to become params nobody
   read: `<Parallel success_count="1">` loaded and silently ran with the default "all
   children must succeed". Every built-in control node and decorator now accepts only its

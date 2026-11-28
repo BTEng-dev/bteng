@@ -67,10 +67,32 @@ loads — a misspelt `success_cuont` fails loudly instead of being ignored.
   ...
 </ReactiveSequence>
 
-<ReactiveFallback>
+<ReactiveFallback>   <!-- also: ReactiveSelector -->
   ...
 </ReactiveFallback>
+
+<SequenceWithMemory>   <!-- also: SequenceStar -->
+  ...
+</SequenceWithMemory>
+
+<IfThenElse>
+  <Condition ID="DoorOpen"/>   <!-- 1st child: the condition -->
+  <Action ID="DriveThrough"/>  <!-- 2nd: runs on SUCCESS -->
+  <Action ID="OpenDoor"/>      <!-- 3rd (optional): runs on FAILURE -->
+</IfThenElse>
+
+<WhileDoElse>   <!-- same shape; the condition is re-checked every tick -->
+  ...
+</WhileDoElse>
 ```
+
+| Control node | Behaviour |
+|---|---|
+| `SequenceWithMemory` | Like `Sequence`, but a failure does not rewind: the next activation retries the failed child without re-running the ones that already succeeded |
+| `IfThenElse` | The first child decides once: `SUCCESS` runs the second, `FAILURE` the third (or returns `FAILURE` if there is none). The choice sticks while the branch runs |
+| `WhileDoElse` | Like `IfThenElse`, but the condition is re-checked every tick; if it flips, the running branch is halted and the other starts |
+
+`IfThenElse` and `WhileDoElse` need 2 or 3 children; any other count fails the load.
 
 `Parallel` attributes:
 - `success_count`: integer, any value `<= 0` means all children (default `-1`)
@@ -100,6 +122,22 @@ Both are **input ports** read on every tick, so either may be a literal or a
   <Action ID="..."/>
 </Timeout>
 
+<Repeat num_cycles="3">   <!-- -1 = forever -->
+  <Action ID="..."/>
+</Repeat>
+
+<KeepRunningUntilFailure>
+  <Action ID="..."/>
+</KeepRunningUntilFailure>
+
+<RunOnce then_skip="true">
+  <Action ID="..."/>
+</RunOnce>
+
+<Delay delay_msec="500">   <!-- milliseconds -->
+  <Action ID="..."/>
+</Delay>
+
 <RateController hz="10.0">   <!-- BTEng extra, not in BehaviorTree.CPP -->
   <Action ID="..."/>
 </RateController>
@@ -128,16 +166,27 @@ drive them from the blackboard:
 
 | Decorator | Port | Also accepts | Unit | Default |
 |---|---|---|---|---|
-| `RetryUntilSuccessful` | `num_attempts` | — | count | constructor argument |
+| `RetryUntilSuccessful` | `num_attempts` | (tag alias `RetryNode`) | count | constructor argument |
+| `Repeat` | `num_cycles` | — | count; `-1` forever, `0` succeeds at once | `1` |
+| `RunOnce` | `then_skip` | — | `true` / `false` | `true` |
 | `Timeout` | `duration` | `msec` (BehaviorTree.CPP's name) | **milliseconds** | constructor argument |
+| `Delay` | `delay_msec` | — | **milliseconds** | `0` |
 | `RateController` | `hz` | — | ticks per second | constructor argument |
+
+| Decorator | Behaviour |
+|---|---|
+| `Repeat` | Runs the child until it has succeeded `num_cycles` times, one cycle per tick (`RUNNING` in between). A failure ends it with `FAILURE` |
+| `KeepRunningUntilFailure` | `RUNNING` while the child succeeds or runs; `FAILURE` once it fails |
+| `RunOnce` | Runs the child to completion once; afterwards `SKIPPED`, or with `then_skip="false"` the first result again. A halt does not re-arm it |
+| `Delay` | `RUNNING` for `delay_msec`, then ticks the child and returns its status. Never blocks the tick |
 
 Resolution order is blackboard mapping, then a literal XML attribute, then the
 constructor argument. A blackboard value that is non-numeric keeps the constructor value
 and reports it in `feedback_message` rather than raising mid-tick.
 
 `Timeout` with both `duration` and `msec`, or with a negative value, fails when the file
-loads.
+loads; so does a negative `delay_msec`, a non-integer `num_cycles` or a `then_skip` that is
+not `true`/`false`.
 
 > [!NOTE]
 > The **Python** constructor `Timeout(duration=...)` and `TreeBuilder` keep their own
@@ -157,6 +206,22 @@ loads.
 The tags `Action` / `Condition` are semantic — both look up by `ID` in the
 `NodeFactory`. Unrecognised tags are also looked up by name directly in the factory, so
 `<MyAction param1="value"/>` works too (BehaviorTree.CPP v4 style).
+
+### Built-in leaves
+
+Registered by default — no `factory.register(...)` needed:
+
+```xml
+<AlwaysSuccess/>
+<AlwaysFailure/>
+<AlwaysRunning/>                          <!-- BTEng extra -->
+<Sleep msec="500"/>                       <!-- milliseconds; duration="500" is the same -->
+<SetBlackboard output_key="speed" value="0.5"/>   <!-- key="speed" works too -->
+<CheckBlackboard key="speed"/>            <!-- BTEng extra: SUCCESS if the key is set -->
+```
+
+`Sleep` is `RUNNING` for the given time, then `SUCCESS`; it never blocks the tick. Giving
+both `msec` and `duration`, or a negative value, fails the load.
 
 ---
 

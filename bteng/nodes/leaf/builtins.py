@@ -32,21 +32,28 @@ class SetBlackboard(ActionNode):
     """Write a static value to a blackboard key.
 
     Ports:
-        key   (input) — blackboard key to write (string)
-        value (input) — value to write
+        output_key (input) — blackboard key to write (BehaviorTree.CPP's name)
+        key        (input) — the same, BTEng's original name
+        value      (input) — value to write
+
+    ``<SetBlackboard output_key="speed" value="0.5"/>`` and
+    ``<SetBlackboard key="speed" value="0.5"/>`` are equivalent.
     """
 
     @classmethod
     def provided_ports(cls) -> List[PortDefinition]:
         return [
+            InputPort("output_key", "Blackboard key to write (BehaviorTree.CPP name)"),
             InputPort("key",   "Blackboard key to write"),
             InputPort("value", "Value to write"),
         ]
 
     def tick(self) -> NodeStatus:
-        key = self.get_input("key")
+        key = self.get_input("output_key")
         if key is None:
-            self.set_feedback_message("port 'key' not set")
+            key = self.get_input("key")
+        if key is None:
+            self.set_feedback_message("port 'output_key' (or 'key') not set")
             return NodeStatus.FAILURE
         if self._config.blackboard is None:
             self.set_feedback_message("no blackboard attached")

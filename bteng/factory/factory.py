@@ -345,21 +345,49 @@ class NodeFactory:
         from bteng.nodes.decorators.rate_controller import RateController
         from bteng.nodes.decorators.force_result import ForceSuccess, ForceFailure
         from bteng.nodes.subtree import SubTree
+        from bteng.nodes.control.sequence_with_memory import SequenceWithMemory
+        from bteng.nodes.control.if_then_else import IfThenElse, WhileDoElse
+        from bteng.nodes.decorators.repeat import Repeat
+        from bteng.nodes.decorators.keep_running import KeepRunningUntilFailure
+        from bteng.nodes.decorators.run_once import RunOnce
+        from bteng.nodes.decorators.delay import Delay
+        from bteng.nodes.leaf.sleep import Sleep
+        from bteng.nodes.leaf.builtins import (
+            AlwaysFailure, AlwaysRunning, AlwaysSuccess, CheckBlackboard, SetBlackboard,
+        )
 
+        # Names follow BehaviorTree.CPP v4, so a format 1.0 file means the same
+        # thing here and in BTEng Rust.  The leaves are registered too: before
+        # 0.4.0 every project had to register AlwaysSuccess & co. itself.
         builtins: Dict[str, Type[TreeNode]] = {
-            "Sequence":          SequenceNode,
-            "Fallback":          FallbackNode,
-            "Selector":          FallbackNode,
-            "Parallel":          ParallelNode,
-            "ReactiveSequence":  ReactiveSequenceNode,
-            "ReactiveFallback":  ReactiveFallbackNode,
-            "Inverter":          Inverter,
-            "Retry":             Retry,
-            "Timeout":           Timeout,
-            "RateController":    RateController,
-            "ForceSuccess":      ForceSuccess,
-            "ForceFailure":      ForceFailure,
-            "SubTree":           SubTree,
+            "Sequence":                SequenceNode,
+            "SequenceWithMemory":      SequenceWithMemory,
+            "SequenceStar":            SequenceWithMemory,   # BT.CPP v3 name
+            "Fallback":                FallbackNode,
+            "Selector":                FallbackNode,
+            "Parallel":                ParallelNode,
+            "ReactiveSequence":        ReactiveSequenceNode,
+            "ReactiveFallback":        ReactiveFallbackNode,
+            "ReactiveSelector":        ReactiveFallbackNode,  # BT.CPP v3 name
+            "IfThenElse":              IfThenElse,
+            "WhileDoElse":             WhileDoElse,
+            "Inverter":                Inverter,
+            "Retry":                   Retry,
+            "Repeat":                  Repeat,
+            "KeepRunningUntilFailure": KeepRunningUntilFailure,
+            "RunOnce":                 RunOnce,
+            "Timeout":                 Timeout,
+            "Delay":                   Delay,
+            "RateController":          RateController,
+            "ForceSuccess":            ForceSuccess,
+            "ForceFailure":            ForceFailure,
+            "SubTree":                 SubTree,
+            "AlwaysSuccess":           AlwaysSuccess,
+            "AlwaysFailure":           AlwaysFailure,
+            "AlwaysRunning":           AlwaysRunning,
+            "Sleep":                   Sleep,
+            "SetBlackboard":           SetBlackboard,
+            "CheckBlackboard":         CheckBlackboard,
         }
         for name, cls in builtins.items():
             self.register(cls, name)

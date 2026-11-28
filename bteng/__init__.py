@@ -76,6 +76,13 @@ from bteng.nodes.leaf.builtins import (
     SetBlackboard, CheckBlackboard,
 )
 from bteng.nodes.subtree import SubTree
+from bteng.nodes.control.sequence_with_memory import SequenceWithMemory
+from bteng.nodes.control.if_then_else import IfThenElse, WhileDoElse
+from bteng.nodes.decorators.repeat import Repeat
+from bteng.nodes.decorators.keep_running import KeepRunningUntilFailure
+from bteng.nodes.decorators.run_once import RunOnce
+from bteng.nodes.decorators.delay import Delay
+from bteng.nodes.leaf.sleep import Sleep
 
 # ── Concurrency ───────────────────────────────────────────────────────────────
 from bteng.concurrency.cancellation_token import CancellationToken
@@ -148,6 +155,8 @@ __all__ = [
     "AlwaysSuccess", "AlwaysFailure", "AlwaysRunning",
     "SetBlackboard", "CheckBlackboard",
     "SubTree",
+    "SequenceWithMemory", "IfThenElse", "WhileDoElse",
+    "Repeat", "KeepRunningUntilFailure", "RunOnce", "Delay", "Sleep",
     # ── Concurrency ──────────────────────────────────────────────────────────
     "CancellationToken", "ThreadPool",
     "AsyncioBridge", "get_default_bridge", "set_default_bridge", "shutdown_default_bridge",

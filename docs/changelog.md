@@ -23,6 +23,23 @@ uses node types BTEng has. Full table: [Converting old files](reference/xml.md#c
   `format_version`, or `<Retry>` fails the load with an error listing what to change —
   the old `duration="2.5"` meant seconds and would otherwise silently become 2.5 ms.
 
+### Standard nodes (BehaviorTree.CPP v4)
+
+The nodes BehaviorTree.CPP and BTEng Rust have and Python BTEng lacked, so a format 1.0
+file means the same thing in both engines. Semantics are BTEng Rust's.
+
+- Control: `SequenceWithMemory` (alias `SequenceStar`), `IfThenElse`, `WhileDoElse`.
+- Decorators: `Repeat` (`num_cycles`, one cycle per tick), `KeepRunningUntilFailure`,
+  `RunOnce` (`then_skip`), `Delay` (`delay_msec`, milliseconds).
+- Leaf: `Sleep` (`msec`, or `duration` — both milliseconds).
+- Aliases `ReactiveSelector` and `RetryNode`.
+- **Built-in leaves are registered by default**: `AlwaysSuccess`, `AlwaysFailure`,
+  `AlwaysRunning`, `Sleep`, `SetBlackboard`, `CheckBlackboard`. Registering the same class
+  again stays silent, so existing `register_nodes()` helpers keep working.
+- `SetBlackboard` accepts BehaviorTree.CPP's `output_key` as well as `key`.
+- Bad literals (`num_cycles="many"`, a negative `delay_msec`, `then_skip="maybe"`) and a
+  wrong child count on `IfThenElse`/`WhileDoElse` fail the load.
+
 ### Fixes
 
 - **Unknown attributes on built-in nodes are errors.** They used to become params nobody

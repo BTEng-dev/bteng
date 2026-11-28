@@ -171,6 +171,10 @@ time if a decorator scope is closed (`end()`) without a child having been added.
 | `Retry(max_attempts)` | Re-tick child on FAILURE up to N times, returns RUNNING between attempts. A skipped child returns SKIPPED and does not count as an attempt |
 | `Timeout(duration)` | Return FAILURE if child exceeds `duration` seconds |
 | `RateController(hz)` | Rate-limit child ticking, return cached status between ticks |
+| `Repeat(num_cycles)` | Run the child until it has succeeded N times, one cycle per tick; `-1` forever |
+| `KeepRunningUntilFailure` | RUNNING while the child succeeds or runs; FAILURE once it fails |
+| `RunOnce(then_skip)` | Run the child to completion once, then SKIPPED (or replay its first result) |
+| `Delay(delay)` | Wait `delay` seconds (XML: `delay_msec` milliseconds), then tick the child |
 | `ForceSuccess` | Return SUCCESS once the child completes; pass RUNNING and SKIPPED |
 | `ForceFailure` | Return FAILURE once the child completes; pass RUNNING and SKIPPED |
 
@@ -391,3 +395,11 @@ rather than a contract. The table below maps each public API symbol to its modul
 | `RateController` | class | `bteng.nodes.decorators.rate_controller` | [rate_controller.py](../../bteng/nodes/decorators/rate_controller.py) |
 | `ForceSuccess` | class | `bteng.nodes.decorators.force_result` | [force_result.py](../../bteng/nodes/decorators/force_result.py) |
 | `ForceFailure` | class | `bteng.nodes.decorators.force_result` | [force_result.py](../../bteng/nodes/decorators/force_result.py) |
+| `SequenceWithMemory` | class | `bteng.nodes.control.sequence_with_memory` | [sequence_with_memory.py](../../bteng/nodes/control/sequence_with_memory.py) |
+| `IfThenElse` | class | `bteng.nodes.control.if_then_else` | [if_then_else.py](../../bteng/nodes/control/if_then_else.py) |
+| `WhileDoElse` | class | `bteng.nodes.control.if_then_else` | [if_then_else.py](../../bteng/nodes/control/if_then_else.py) |
+| `Repeat` | class | `bteng.nodes.decorators.repeat` | [repeat.py](../../bteng/nodes/decorators/repeat.py) |
+| `KeepRunningUntilFailure` | class | `bteng.nodes.decorators.keep_running` | [keep_running.py](../../bteng/nodes/decorators/keep_running.py) |
+| `RunOnce` | class | `bteng.nodes.decorators.run_once` | [run_once.py](../../bteng/nodes/decorators/run_once.py) |
+| `Delay` | class | `bteng.nodes.decorators.delay` | [delay.py](../../bteng/nodes/decorators/delay.py) |
+| `Sleep` | class | `bteng.nodes.leaf.sleep` | [sleep.py](../../bteng/nodes/leaf/sleep.py) |

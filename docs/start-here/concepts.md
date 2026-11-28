@@ -183,6 +183,10 @@ A decorator wraps a single child and modifies its result or its execution rate.
 | `Retry(n)` | Re-ticks child on `FAILURE` up to `n` times; returns `FAILURE` after all attempts |
 | `Timeout(t)` | Returns `FAILURE` if the child takes longer than `t` seconds |
 | `RateController(hz)` | Limits how often the child is ticked |
+| `Repeat(n)` | Runs the child until it has succeeded `n` times |
+| `KeepRunningUntilFailure` | Loops the child until it fails |
+| `RunOnce` | Runs the child once; afterwards returns `SKIPPED` |
+| `Delay(t)` | Waits `t` seconds (`delay_msec` in XML), then runs the child |
 | `ForceSuccess` | Returns `SUCCESS` once the child completes; passes `RUNNING` and `SKIPPED` through |
 | `ForceFailure` | Returns `FAILURE` once the child completes; passes `RUNNING` and `SKIPPED` through |
 

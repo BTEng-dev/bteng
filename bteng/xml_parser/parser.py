@@ -98,17 +98,25 @@ _LEGACY_FORMAT_HELP = (
 # <Parallel success_count="1"> silently ran as "all children must succeed".
 _CONTROL_TAGS: Dict[str, Tuple[str, ...]] = {
     "Sequence": (), "Fallback": (), "Selector": (),
-    "ReactiveSequence": (), "ReactiveFallback": (),
+    "SequenceWithMemory": (), "SequenceStar": (),
+    "ReactiveSequence": (), "ReactiveFallback": (), "ReactiveSelector": (),
     "Parallel": ("success_count", "failure_count"),
+    "IfThenElse": (), "WhileDoElse": (),
 }
 _DECORATOR_TAGS: Dict[str, Tuple[str, ...]] = {
     "Inverter": (), "ForceSuccess": (), "ForceFailure": (),
-    "RetryUntilSuccessful": ("num_attempts",),
+    "RetryUntilSuccessful": ("num_attempts",), "RetryNode": ("num_attempts",),
+    "Repeat": ("num_cycles",),
+    "KeepRunningUntilFailure": (),
+    "RunOnce": ("then_skip",),
     "Timeout": ("duration", "msec"),
+    "Delay": ("delay_msec",),
     "RateController": ("hz",),
 }
+# Control nodes with a fixed number of children: tag → (min, max).
+_CONTROL_ARITY: Dict[str, Tuple[int, int]] = {"IfThenElse": (2, 3), "WhileDoElse": (2, 3)}
 # XML tag → NodeFactory key, where the Python class name differs.
-_FACTORY_KEYS = {"RetryUntilSuccessful": "Retry"}
+_FACTORY_KEYS = {"RetryUntilSuccessful": "Retry", "RetryNode": "Retry"}
 # Old attribute names, so the error can name the replacement.
 _RENAMED_ATTRS = {
     "success_threshold": "success_count",
@@ -480,7 +488,14 @@ class XMLTreeParser:
         # ------ Control nodes -----------------------------------------
         if tag in _CONTROL_TAGS:
             self._check_builtin_attrs(el, _CONTROL_TAGS[tag])
-            children = [self._build_node(c, bb) for c in el if not self._is_whitespace(c)]
+            child_els = [c for c in el if not self._is_whitespace(c)]
+            arity = _CONTROL_ARITY.get(tag)
+            if arity is not None and not arity[0] <= len(child_els) <= arity[1]:
+                raise ValueError(
+                    f"<{tag}> needs {arity[0]} or {arity[1]} children "
+                    f"(condition, then[, else]), found {len(child_els)}"
+                )
+            children = [self._build_node(c, bb) for c in child_els]
             config = self._make_config(node_id, el, bb, output_ports={})
             kwargs = self._control_kwargs(tag, el)
             return self._factory.create_control(tag, node_name, children, config, **kwargs)
@@ -694,10 +709,29 @@ class XMLTreeParser:
     @staticmethod
     def _decorator_kwargs(tag: str, el: ET.Element) -> Dict[str, Any]:
         kwargs: Dict[str, Any] = {}
-        if tag == "RetryUntilSuccessful":
+        if tag in ("RetryUntilSuccessful", "RetryNode"):
             raw = el.get("num_attempts")
             if raw is not None and not _is_bb_ref(raw):
                 kwargs["max_attempts"] = _int_attr(tag, "num_attempts", raw)
+        elif tag == "Repeat":
+            raw = el.get("num_cycles")
+            if raw is not None and not _is_bb_ref(raw):
+                kwargs["num_cycles"] = _int_attr(tag, "num_cycles", raw)
+        elif tag == "RunOnce":
+            raw = el.get("then_skip")
+            if raw is not None and not _is_bb_ref(raw):
+                from bteng.nodes.decorators._ports import as_bool
+                try:
+                    kwargs["then_skip"] = as_bool(raw)
+                except ValueError:
+                    raise ValueError(f"<{tag} then_skip={raw!r}>: expected true or false") from None
+        elif tag == "Delay":
+            raw = el.get("delay_msec")
+            if raw is not None and not _is_bb_ref(raw):
+                ms = _float_attr(tag, "delay_msec", raw)
+                if ms < 0:
+                    raise ValueError(f"<{tag} delay_msec={raw!r}>: must not be negative")
+                kwargs["delay"] = ms / 1000.0
         elif tag == "Timeout":
             # Both spellings are milliseconds: ``duration`` is BTEng's,
             # ``msec`` is BehaviorTree.CPP's.  The Python constructor takes

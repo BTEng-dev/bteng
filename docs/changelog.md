@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.4.0 (unreleased)
+## 0.4.0 (2026-11-28)
 
 ### XML format 1.0: BehaviorTree.CPP names — **breaking**
 

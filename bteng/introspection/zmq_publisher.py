@@ -17,6 +17,8 @@ if TYPE_CHECKING:
 _QUEUE_MAXSIZE = 1_000
 _TOPIC = b"bteng "   # trailing space separates topic from payload per ZMQ convention
 _STOP = object()
+_LINGER_MS = 1_000     # close(): wait at most this long for unsent frames
+_STOP_TIMEOUT_S = 5.0  # stop(): wait at most this long for the drain
 
 
 class ZmqPublisher:
@@ -48,7 +50,6 @@ class ZmqPublisher:
         self._inspector: Optional["Inspector"] = None
         self._sub_id: Optional[int] = None
         self._thread: Optional[threading.Thread] = None
-        self._stop_event = threading.Event()
 
     # ── Public API ────────────────────────────────────────────────────────────
 
@@ -64,7 +65,6 @@ class ZmqPublisher:
         """Start the background publisher thread."""
         if self._thread is not None and self._thread.is_alive():
             return self
-        self._stop_event.clear()
         self._thread = threading.Thread(
             target=self._run, name="ZmqPublisher", daemon=True
         )
@@ -78,11 +78,19 @@ class ZmqPublisher:
             self._inspector = None
             self._sub_id = None
 
-        self._stop_event.set()
-        self._queue.put(_STOP)
-        if self._thread is not None:
-            self._thread.join(timeout=3.0)
-            self._thread = None
+        # Unsubscribed above, so _STOP is the last item: the thread publishes everything
+        # queued before it (a run's final transitions, the root's result) and then exits.
+        thread = self._thread
+        self._thread = None
+        if thread is None:
+            return
+        while thread.is_alive():
+            try:
+                self._queue.put(_STOP, timeout=0.1)
+                break
+            except queue.Full:
+                continue   # the thread is draining; a dead thread ends the loop
+        thread.join(timeout=_STOP_TIMEOUT_S)
 
     # ── Inspector callback (called on tick thread) ────────────────────────────
 
@@ -110,7 +118,7 @@ class ZmqPublisher:
         sock.bind(f"tcp://{self._host}:{self._port}")
 
         try:
-            while not self._stop_event.is_set():
+            while True:
                 record = self._queue.get()
                 if record is _STOP:
                     break
@@ -130,4 +138,5 @@ class ZmqPublisher:
                 except zmq.Again:
                     pass
         finally:
-            sock.close(linger=0)
+            # Give queued frames a bounded chance to leave; linger=0 discarded them.
+            sock.close(linger=_LINGER_MS)

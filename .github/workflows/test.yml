@@ -23,7 +23,7 @@ jobs:
           python-version: ${{ matrix.python }}
 
       - name: Install
-        run: pip install -e ".[dev]"
+        run: pip install -e ".[dev,zmq]"
 
       - name: Run tests
         run: pytest tests/ -q

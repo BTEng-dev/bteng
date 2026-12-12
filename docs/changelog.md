@@ -13,6 +13,11 @@
   `REQUIRE_ALL_COMPLETE` is unchanged: it still waits for every child.
 - The `Parallel` example in the control-nodes guide printed `SUCCESS`, not the `RUNNING`
   the guide claimed.
+- `ZmqPublisher.stop()` now publishes every record queued before it, as its docstring
+  said it did. It used to exit after the next record and close the socket with
+  `linger=0`, so a run's last transitions, including the root's final result, never
+  reached a viewer: BTViz showed the root and the last composite stuck in RUNNING.
+  `stop()` waits up to 5 s for the drain and the socket lingers up to 1 s.
 
 ## 0.4.0 (2026-11-28)
 

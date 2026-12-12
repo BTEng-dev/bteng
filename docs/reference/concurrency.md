@@ -164,13 +164,13 @@ owned-loop bridge on first use), `shutdown_default_bridge()`.
 | `AsyncActionNode` + `ThreadPool` | Non-blocking leaf nodes; pool auto-injected |
 | `CoroActionNode` + `AsyncioBridge` | Leaf nodes awaiting coroutine APIs |
 | `CancellationToken` | Cooperative cancellation of async tasks |
-| `ParallelNode` | Conceptual parallelism — ticks all children in the same thread |
+| `ParallelNode` | Conceptual parallelism — ticks its children in the same thread |
 | `Blackboard` (`threading.RLock`) | Safe cross-thread data sharing |
 | `Inspector` (`threading.Lock`) | Thread-safe event collection |
 | `ZmqPublisher` background thread | Decoupled event streaming; never blocks tick loop |
 
 > [!NOTE]
-> `ParallelNode` ticks all children within the **same thread** in sequence — it is not
+> `ParallelNode` ticks its children within the **same thread**, one after another — it is not
 > OS-level parallelism. Use `AsyncActionNode` for true concurrency.
 
 ---

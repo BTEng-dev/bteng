@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+
+- `Parallel` checks its thresholds after each child, as BehaviorTree.CPP does, instead of
+  only after ticking all of them. It used to tick every child first, so a child after the
+  deciding one still ran, and a later `SUCCESS` could overrule a `FAILURE` that had
+  already met `failure_count` (`[FAILURE, SUCCESS]` with both counts at 1 returned
+  `SUCCESS`; it now returns `FAILURE` without ticking the second child). It also fails as
+  soon as too few children are left that could still succeed, as BehaviorTree.CPP does.
+  `REQUIRE_ALL_COMPLETE` is unchanged: it still waits for every child.
+- The `Parallel` example in the control-nodes guide printed `SUCCESS`, not the `RUNNING`
+  the guide claimed.
+
 ## 0.4.0 (2026-11-28)
 
 ### XML format 1.0: BehaviorTree.CPP names — **breaking**

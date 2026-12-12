@@ -177,6 +177,11 @@ p = ParallelNode("p", children=[...], policy=ParallelPolicy.REQUIRE_ONE_SUCCESS)
 Once a child reaches SUCCESS or FAILURE it is not re-ticked; its result is accumulated
 until Parallel itself terminates.
 
+The thresholds are checked after each child, as in BehaviorTree.CPP. Once the outcome
+is decided, the children after that one are not ticked and any child still RUNNING is
+halted. FAILURE also comes early when too few children are left that could still succeed.
+`REQUIRE_ALL_COMPLETE` is the exception: it ticks every child and waits for all of them.
+
 Skipped children are left out of the child count before both thresholds are applied,
 and are re-ticked every tick so a child whose `_skipIf` turns false can join in. If
 every child is skipped, Parallel returns SKIPPED.

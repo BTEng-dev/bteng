@@ -160,7 +160,8 @@ class TestSuccessThresholdZeroMeansAll:
                                         Recorder("B", NodeStatus.FAILURE, log)],
                          success_threshold=0)
         assert p.execute_tick() == NodeStatus.FAILURE
-        assert log == ["A", "B"]
+        # A's failure already decides it (failure_threshold=1); B is not ticked.
+        assert log == ["A"]
 
     def test_zero_threshold_needs_every_child_to_succeed(self):
         p = ParallelNode("p", children=[_fixed(NodeStatus.SUCCESS, "A"),
@@ -452,7 +453,9 @@ class TestParallelResetsChildSubtrees:
             def on_halted(self) -> None:
                 events.append("halted")
 
-        p = ParallelNode("par", children=[_fixed(NodeStatus.FAILURE, "A"), Sf("sf")],
+        # sf comes first: a child after the deciding failure is never ticked,
+        # so it would not be RUNNING and there would be nothing to halt.
+        p = ParallelNode("par", children=[Sf("sf"), _fixed(NodeStatus.FAILURE, "A")],
                          failure_threshold=1)
         assert p.execute_tick() == NodeStatus.FAILURE
         assert events == ["halted"]
@@ -711,3 +714,104 @@ class TestReactiveSemanticsIndependentOfBlackboard:
 
     def test_condition_read_count_is_the_same_with_and_without_a_blackboard(self):
         assert self._run(with_bb=True) == self._run(with_bb=False) == 3
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Parallel decides after every child, as BehaviorTree.CPP does
+# ─────────────────────────────────────────────────────────────────────────────
+
+class StatusScript(ActionNode):
+    """Action returning the next status of a script, recording every tick."""
+
+    def __init__(self, name: str, script: List[NodeStatus], log: List[str]) -> None:
+        super().__init__(name)
+        self._script = list(script)
+        self._log = log
+
+    def tick(self) -> NodeStatus:
+        self._log.append(self.name)
+        return self._script.pop(0) if len(self._script) > 1 else self._script[0]
+
+
+class TestParallelEarlyExit:
+    S, F, R = NodeStatus.SUCCESS, NodeStatus.FAILURE, NodeStatus.RUNNING
+
+    def test_deciding_failure_wins_over_a_later_success(self):
+        """Ticking every child first let B's SUCCESS overrule A's deciding FAILURE."""
+        log: List[str] = []
+        p = ParallelNode("p", children=[Recorder("A", self.F, log),
+                                        Recorder("B", self.S, log)],
+                         success_threshold=1, failure_threshold=1)
+        assert p.execute_tick() == NodeStatus.FAILURE
+        assert log == ["A"]
+
+    def test_deciding_success_stops_the_loop(self):
+        log: List[str] = []
+        p = ParallelNode("p", children=[Recorder("A", self.S, log),
+                                        Recorder("B", self.F, log)],
+                         success_threshold=1, failure_threshold=1)
+        assert p.execute_tick() == NodeStatus.SUCCESS
+        assert log == ["A"]
+
+    def test_fails_once_success_is_out_of_reach(self):
+        """2 of 3 must succeed: two failures settle it before C, though
+        failure_threshold=3 is not met."""
+        log: List[str] = []
+        p = ParallelNode("p", children=[Recorder("A", self.F, log),
+                                        Recorder("B", self.F, log),
+                                        Recorder("C", self.S, log)],
+                         success_threshold=2, failure_threshold=3)
+        assert p.execute_tick() == NodeStatus.FAILURE
+        assert log == ["A", "B"]
+
+    def test_all_required_fails_on_first_failure_whatever_failure_threshold(self):
+        log: List[str] = []
+        p = ParallelNode("p", children=[Recorder("A", self.F, log),
+                                        Recorder("B", self.R, log),
+                                        Recorder("C", self.R, log)],
+                         failure_threshold=3)
+        assert p.execute_tick() == NodeStatus.FAILURE
+        assert log == ["A"]
+
+    def test_children_completed_earlier_count_before_the_loop_reaches_them(self):
+        log: List[str] = []
+        halted: List[str] = []
+
+        class Halts(StatusScript):
+            def _on_halt(self) -> None:
+                halted.append(self.name)
+                super()._on_halt()
+
+        p = ParallelNode("p", children=[StatusScript("X", [self.R, self.S], log),
+                                        Recorder("Y", self.S, log),
+                                        Halts("Z", [self.R], log)],
+                         success_threshold=2, failure_threshold=1)
+        assert p.execute_tick() == NodeStatus.RUNNING
+        assert log == ["X", "Y", "Z"]
+        log.clear()
+        # Y's SUCCESS from tick 1 plus X's now make 2: Z is not ticked, only halted.
+        assert p.execute_tick() == NodeStatus.SUCCESS
+        assert log == ["X"]
+        assert halted == ["Z"]
+
+    def test_require_all_complete_still_ticks_every_child(self):
+        log: List[str] = []
+        p = ParallelNode("p", children=[Recorder("A", self.F, log),
+                                        Recorder("B", self.S, log)],
+                         policy=ParallelPolicy.REQUIRE_ALL_COMPLETE,
+                         success_threshold=1)
+        assert p.execute_tick() == NodeStatus.SUCCESS
+        assert log == ["A", "B"]
+
+    def test_failure_count_port_is_honoured_mid_loop(self):
+        bb = Blackboard(scope_name="parallel_early_exit_port")
+        bb.set("fc", 2)
+        log: List[str] = []
+        p = ParallelNode("p", children=[Recorder("A", self.F, log),
+                                        Recorder("B", self.F, log),
+                                        Recorder("C", self.R, log)],
+                         config=NodeConfig(blackboard=bb,
+                                           input_ports={"failure_count": "fc"}),
+                         success_threshold=1)
+        assert p.execute_tick() == NodeStatus.FAILURE
+        assert log == ["A", "B"]

@@ -37,7 +37,14 @@ class ParallelPolicy(Enum):
 # ── ParallelNode ──────────────────────────────────────────────────────────────
 
 class ParallelNode(ControlNode):
-    """Tick ALL children every tick simultaneously.
+    """Tick the unfinished children left-to-right; stop once the outcome is decided.
+
+    The thresholds are checked after every child, as in BehaviorTree.CPP's
+    ParallelNode: SUCCESS once success_threshold children have succeeded,
+    FAILURE once failure_threshold have failed or once too few are left that
+    could still succeed.  The children after the deciding one are not ticked,
+    and any still RUNNING are halted.  REQUIRE_ALL_COMPLETE is the exception:
+    it ticks every child and decides only when all have finished.
 
     Args:
         success_threshold:
@@ -117,6 +124,12 @@ class ParallelNode(ControlNode):
         """
         if n is None:
             n = len(self._children)
+        return self._thresholds_for(
+            n, self._raw_threshold_from_port(), self._failure_from_port())
+
+    def _thresholds_for(self, n: int, raw_success: int,
+                        raw_failure: int) -> Tuple[int, int]:
+        """_effective_thresholds() with the port values already read."""
         if n == 0:
             return 0, 0
 
@@ -126,14 +139,12 @@ class ParallelNode(ControlNode):
         if self._policy is ParallelPolicy.REQUIRE_ALL_SUCCESS:
             return n, 1
         if self._policy is ParallelPolicy.REQUIRE_ALL_COMPLETE:
-            raw = self._raw_threshold_from_port()
-            success = n if raw <= 0 else min(raw, n)
+            success = n if raw_success <= 0 else min(raw_success, n)
             # Never abort early: tick() gates this policy on completion anyway.
             return success, n
 
-        raw = self._raw_threshold_from_port()
-        success = n if raw <= 0 else min(raw, n)          # <= 0 means "all children"
-        failure = min(max(self._failure_from_port(), 1), n)  # 0/negative fails instantly
+        success = n if raw_success <= 0 else min(raw_success, n)  # <= 0 means "all children"
+        failure = min(max(raw_failure, 1), n)  # 0/negative fails instantly
         return success, failure
 
     def _failure_from_port(self) -> int:
@@ -155,44 +166,62 @@ class ParallelNode(ControlNode):
             # (what REQUIRE_ONE_SUCCESS used to do) can never be escaped.
             return NodeStatus.SUCCESS
 
-        success_count = 0
-        failure_count = 0
+        # Children that completed on an earlier tick are not re-ticked, but
+        # they count from the start: the outcome can be decided before the
+        # loop reaches them.
+        success_count = sum(c.status == NodeStatus.SUCCESS for c in self._children)
+        failure_count = sum(c.status == NodeStatus.FAILURE for c in self._children)
         skipped_count = 0
-        for child in self._children:
-            if child.status == NodeStatus.SUCCESS:
-                success_count += 1
-                continue
-            if child.status == NodeStatus.FAILURE:
-                failure_count += 1
-                continue
+        early_exit = self._policy is not ParallelPolicy.REQUIRE_ALL_COMPLETE
+        # Read the ports once per tick, not once per child.
+        raw_success = self._raw_threshold_from_port()
+        raw_failure = self._failure_from_port()
 
-            child_status = child.execute_tick()
-            if child_status == NodeStatus.SUCCESS:
-                success_count += 1
-            elif child_status == NodeStatus.FAILURE:
-                failure_count += 1
-            elif child_status == NodeStatus.SKIPPED:
-                skipped_count += 1
+        for child in self._children:
+            if child.status not in (NodeStatus.SUCCESS, NodeStatus.FAILURE):
+                child_status = child.execute_tick()
+                if child_status == NodeStatus.SUCCESS:
+                    success_count += 1
+                elif child_status == NodeStatus.FAILURE:
+                    failure_count += 1
+                elif child_status == NodeStatus.SKIPPED:
+                    skipped_count += 1
+
+            if not early_exit:
+                continue
+            # Decide after every child, as BehaviorTree.CPP does: once the
+            # outcome is fixed, the children after this one are not ticked.
+            # Children not reached yet count as active, so `active` can only
+            # shrink by the end of the loop; each threshold is monotone in it,
+            # so a decision taken here is the one the full count would take.
+            active = len(self._children) - skipped_count
+            if active == 0:
+                continue
+            success_threshold, failure_threshold = self._thresholds_for(
+                active, raw_success, raw_failure)
+            if success_count >= success_threshold:
+                return self._finish(True)
+            if failure_count >= failure_threshold:
+                return self._finish(False)
+            if active - failure_count < success_threshold:
+                # Too few children left that could still succeed.
+                return self._finish(False)
 
         # Skipped children take no part: count only the ones that are active.
         n = len(self._children) - skipped_count
         if n == 0:
             return self._finish_with(NodeStatus.SKIPPED)
-        success_threshold, failure_threshold = self._effective_thresholds(n)
+        success_threshold, failure_threshold = self._thresholds_for(
+            n, raw_success, raw_failure)
         completed = success_count + failure_count
 
-        if self._policy is ParallelPolicy.REQUIRE_ALL_COMPLETE:
-            # "Wait for every child to finish" — no early exit in either
-            # direction, so a still-running child is never halted mid-flight.
+        if not early_exit:
+            # REQUIRE_ALL_COMPLETE: "wait for every child to finish" — no early
+            # exit in either direction, so a still-running child is never
+            # halted mid-flight.
             if completed < n:
                 return NodeStatus.RUNNING
             return self._finish(success_count >= success_threshold)
-
-        if success_count >= success_threshold:
-            return self._finish(True)
-
-        if failure_count >= failure_threshold:
-            return self._finish(False)
 
         if completed >= n:
             # Every child is terminal and neither threshold fired.  Nothing will

@@ -130,11 +130,16 @@ tree = (
 
 ## Parallel
 
-A `Parallel` ticks **all** of its children on every tick, in the same thread,
-sequentially. It returns based on configurable success and failure thresholds.
+A `Parallel` ticks its unfinished children left-to-right on every tick, in the same
+thread. It returns based on configurable success and failure thresholds.
 
-This is conceptual parallelism within the tree structure — all children are evaluated
-each tick regardless of what any one child returns. It is not OS-level concurrency.
+After each child it checks the thresholds, as BehaviorTree.CPP does. As soon as the
+outcome is decided it stops: the children after that one are not ticked, and any child
+still `RUNNING` is halted. The outcome is decided when the success threshold is met, when
+the failure threshold is met, or when too few children are left that could still succeed.
+A child that finished on an earlier tick is not ticked again; its result still counts.
+
+This is conceptual parallelism within the tree structure, not OS-level concurrency.
 For background threads, use `AsyncActionNode`.
 
 ```python
@@ -160,13 +165,13 @@ print(executor.tick_once())
 Expected output:
 
 ```text
-NodeStatus.RUNNING
+NodeStatus.SUCCESS
 ```
 
-Both `MonitorSensors` and `LogData` succeed (2 of 3), but `Move` is still `RUNNING`.
-The threshold of `success_threshold=2` is met but `failure_threshold=1` is not, so the
-whole parallel node returns `RUNNING` until either the failure threshold is hit or
-`Move` finishes.
+`MonitorSensors` and `LogData` both succeed, which meets `success_threshold=2`, so the
+node returns `SUCCESS` right after `LogData`. `Move` is never ticked. With
+`success_threshold=3` instead, `Move` would run and the node would return `RUNNING`
+until `Move` finishes.
 
 **Threshold reference:**
 

@@ -150,7 +150,7 @@ to their children directly.
 |-----------|----------|
 | `AsyncActionNode` + `ThreadPool` | Non-blocking leaf nodes; pool auto-injected by executor |
 | `CancellationToken` | Cooperative cancellation of async tasks |
-| `ParallelNode` | Conceptual parallelism — ticks all children in the same thread |
+| `ParallelNode` | Conceptual parallelism — ticks its children in the same thread |
 | `Blackboard` (`threading.RLock`) | Safe cross-thread data sharing |
 | `Inspector` (`threading.Lock`) | Thread-safe event collection |
 | `ZmqPublisher` background thread | Decoupled event streaming; never blocks the tick loop |

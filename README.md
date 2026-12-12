@@ -6,7 +6,7 @@
 
 [![Python](https://img.shields.io/badge/python-3.12%2B-blue)](https://www.python.org/)
 [![License](https://img.shields.io/badge/license-MIT-green)](https://github.com/BTEng-dev/bteng/blob/main/LICENSE)
-[![Version](https://img.shields.io/badge/version-0.4.0-green)](https://github.com/BTEng-dev/bteng/blob/main/pyproject.toml)
+[![Version](https://img.shields.io/badge/version-0.4.1-green)](https://github.com/BTEng-dev/bteng/blob/main/pyproject.toml)
 
 **BTEng is a Behavior Tree engine for Python with no runtime dependencies.**
 

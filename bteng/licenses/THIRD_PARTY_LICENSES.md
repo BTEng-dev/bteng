@@ -48,7 +48,7 @@ changed mid-project and that affects anyone who installed an early release.
 | 0.3.2 | 2026-08-24 | MIT | `MIT` | Yes |
 | 0.3.3 | 2026-11-03 | MIT | `MIT` | Yes |
 | 0.4.0 | 2026-11-28 | MIT | `MIT` | Yes |
-| 0.4.1 | 2026-12-12 | MIT | `MIT` | Not yet |
+| 0.4.1 | 2026-12-12 | MIT | `MIT` | Yes |
 
 > [!WARNING]
 > **0.2.8 is internally contradictory and should not be relied on.**
